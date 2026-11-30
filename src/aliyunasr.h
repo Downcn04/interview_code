@@ -9,6 +9,7 @@ class QAudioSource;
 class QIODevice;
 class QWebSocket;
 class QJsonObject;
+class LoopbackAudio;
 
 namespace AliyunToken {
 QString fetch(const QString &akId, const QString &akSecret,
@@ -24,6 +25,9 @@ public:
               const QString &region,
               const QString &token,
               const QString &wsUrl,
+              const QString &audioSource = QStringLiteral("mic"),
+              const QString &audioInput = QString(),
+              const QString &loopbackDevice = QString(),
               QObject *parent = nullptr);
     ~AliyunAsr() override;
 
@@ -35,6 +39,7 @@ private:
     void onConnected();
     void onTextMessage(const QString &message);
     void handleAudio();
+    void handleLoopbackPcm(const QByteArray &pcm);
     void sendAudio(const QByteArray &pcm);
     void sendJson(const QJsonObject &obj);
 
@@ -44,10 +49,14 @@ private:
     QString m_region;
     QString m_token;
     QString m_wsUrl;
+    QString m_audioSource;
+    QString m_audioInput;
+    QString m_loopbackDevice;
 
     QWebSocket *m_ws = nullptr;
     QAudioSource *m_source = nullptr;
     QIODevice *m_io = nullptr;
+    LoopbackAudio *m_loopback = nullptr;
 
     bool m_running = false;
     bool m_started = false;

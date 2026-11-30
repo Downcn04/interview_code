@@ -25,7 +25,14 @@ build/
 
 # eval generated outputs
 eval/results/
+eval/reports/
 eval/dashboard.html
+
+# recorded listening sessions
+sessions/
+
+# long-term memory (episodes / facts)
+memory/
 
 # editors / OS
 .vscode/

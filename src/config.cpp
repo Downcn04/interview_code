@@ -68,6 +68,9 @@ Config Config::load()
     c.aiBaseUrl = pick(env, dot, "AI_BASE_URL", "https://api.openai.com/v1/chat/completions");
     c.aiApiKey = pick(env, dot, "AI_API_KEY", "");
     c.aiModel = pick(env, dot, "AI_MODEL", "gpt-3.5-turbo");
+    c.audioSource = pick(env, dot, "AUDIO_SOURCE", "mic");
+    c.audioInput = pick(env, dot, "AUDIO_INPUT", "");
+    c.loopbackDevice = pick(env, dot, "LOOPBACK_DEVICE", "");
     c.aliyunAppKey = pick(env, dot, "ALIYUN_APPKEY", "");
     c.aliyunAkId = pick(env, dot, "ALIYUN_ACCESS_KEY_ID", "");
     c.aliyunAkSecret = pick(env, dot, "ALIYUN_ACCESS_KEY_SECRET", "");
@@ -77,6 +80,9 @@ Config Config::load()
                          "wss://nls-gateway-cn-shanghai.aliyuncs.com/ws/v1");
     c.systemPrompt = pick(env, dot, "SYSTEM_PROMPT",
                           "你是一个会议实时助手，请用简洁中文回答，直接给出要点。");
+    const QString candidateAsr = pick(env, dot, "CANDIDATE_ASR", "1");
+    c.candidateAsr = !(candidateAsr == QStringLiteral("0")
+                       || candidateAsr.compare(QStringLiteral("false"), Qt::CaseInsensitive) == 0);
 
     const QStringList dirs = {
         appDir,
@@ -132,10 +138,13 @@ Config Config::load()
     if (c.historyTurns > 50)
         c.historyTurns = 50;
 
-    c.turnDebounceMs = pick(env, dot, "TURN_DEBOUNCE_MS", "800").toInt();
+    c.turnDebounceMs = pick(env, dot, "TURN_DEBOUNCE_MS", "900").toInt();
     if (c.turnDebounceMs < 0)
         c.turnDebounceMs = 0;
-    c.turnMaxWaitMs = pick(env, dot, "TURN_MAX_WAIT_MS", "6000").toInt();
+    c.turnNormalMs = pick(env, dot, "TURN_NORMAL_MS", "1800").toInt();
+    if (c.turnNormalMs < 0)
+        c.turnNormalMs = 0;
+    c.turnMaxWaitMs = pick(env, dot, "TURN_MAX_WAIT_MS", "25000").toInt();
     if (c.turnMaxWaitMs < 0)
         c.turnMaxWaitMs = 0;
 

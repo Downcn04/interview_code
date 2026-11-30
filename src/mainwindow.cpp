@@ -10,10 +10,15 @@
 #include <QShowEvent>
 #include <QTimer>
 #include <QApplication>
+#include <QCloseEvent>
+#include <QJsonObject>
 
 #include "asrbackend.h"
 #include "aliyunasr.h"
 #include "turnassembler.h"
+#include "sessionlogger.h"
+#include "episodearchiver.h"
+#include "memorystore.h"
 #include "aiclient.h"
 #include "config.h"
 
@@ -23,6 +28,7 @@
 
 MainWindow::MainWindow(const Config &cfg, QWidget *parent)
     : QWidget(parent)
+    , m_cfg(cfg)
 {
     setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool);
     setAttribute(Qt::WA_TranslucentBackground, true);
@@ -30,33 +36,83 @@ MainWindow::MainWindow(const Config &cfg, QWidget *parent)
 
     buildUi();
 
+    m_memory = new MemoryStore();
+    m_memory->load();
+
     m_asr = new AliyunAsr(cfg.aliyunAppKey, cfg.aliyunAkId, cfg.aliyunAkSecret,
-                          cfg.aliyunRegion, cfg.aliyunToken, cfg.aliyunWsUrl, this);
+                          cfg.aliyunRegion, cfg.aliyunToken, cfg.aliyunWsUrl,
+                          cfg.audioSource, cfg.audioInput, cfg.loopbackDevice, this);
+    m_asrCandidate = new AliyunAsr(cfg.aliyunAppKey, cfg.aliyunAkId, cfg.aliyunAkSecret,
+                                   cfg.aliyunRegion, cfg.aliyunToken, cfg.aliyunWsUrl,
+                                   QStringLiteral("mic"), cfg.audioInput, QString(), this);
     m_ai = new AIClient(cfg.aiBaseUrl, cfg.aiApiKey, cfg.aiModel, cfg.systemPrompt,
                         cfg.historyTurns, this);
-    m_assembler = new TurnAssembler(cfg.turnDebounceMs, cfg.turnMaxWaitMs, this);
+    m_assembler = new TurnAssembler(cfg.turnDebounceMs, cfg.turnNormalMs,
+                                    cfg.turnMaxWaitMs, this);
 
     connect(m_asr, &AsrBackend::textRecognized, this, [this](const QString &text) {
         appendLog(QStringLiteral("[识别] %1").arg(text), QStringLiteral("#7fd1ff"));
+        if (m_session)
+            m_session->log(QStringLiteral("asr"), {{QStringLiteral("text"), text}});
         m_assembler->push(text);
     });
     connect(m_assembler, &TurnAssembler::questionReady, this, [this](const QString &q) {
         appendLog(QStringLiteral("[提问] %1").arg(q), QStringLiteral("#c9b6ff"));
-        m_ai->ask(q);
+        if (m_session)
+            m_session->log(QStringLiteral("question"), {{QStringLiteral("text"), q}});
+        m_ai->ask(q, m_memory ? m_memory->projectBlockFor(q) : QString());
+        setStatus(QStringLiteral("AI 回答中…"), QStringLiteral("#7c5cff"));
+    });
+    connect(m_asrCandidate, &AsrBackend::textRecognized, this, [this](const QString &text) {
+        appendLog(QStringLiteral("[你] %1").arg(text), QStringLiteral("#ffd479"));
+        if (m_session)
+            m_session->log(QStringLiteral("candidate_answer"), {{QStringLiteral("text"), text}});
+    });
+    connect(m_asrCandidate, &AsrBackend::errorOccurred, this, [this](const QString &err) {
+        appendLog(QStringLiteral("[麦克风错误] %1").arg(err), QStringLiteral("#ff6b6b"));
+        if (m_session)
+            m_session->log(QStringLiteral("error"),
+                           {{QStringLiteral("text"), QStringLiteral("[候选人ASR] ") + err}});
+        if (m_asrCandidate)
+            m_asrCandidate->stop();
     });
     connect(m_asr, &AsrBackend::errorOccurred, this, [this](const QString &err) {
         appendLog(QStringLiteral("[错误] %1").arg(err), QStringLiteral("#ff6b6b"));
+        if (m_session)
+            m_session->log(QStringLiteral("error"),
+                           {{QStringLiteral("text"), QStringLiteral("[面试官ASR] ") + err}});
         setStatus(QStringLiteral("错误"), QStringLiteral("#ff6b6b"));
         if (m_listening) {
             m_listening = false;
-            m_btn->setText(QStringLiteral("开始监听"));
+            m_btn->setText(QStringLiteral("开始面试"));
         }
+        if (m_asrCandidate)
+            m_asrCandidate->stop();
+        if (m_asr)
+            m_asr->stop();
+        stopSession();
     });
     connect(m_ai, &AIClient::answered, this, [this](const QString &reply) {
         appendLog(QStringLiteral("[AI] %1").arg(reply), QStringLiteral("#a6f6a6"));
+        if (m_session) {
+            m_session->log(QStringLiteral("answer"),
+                           {{QStringLiteral("text"), reply},
+                            {QStringLiteral("usage"), m_ai->lastUsage()}});
+        }
+        if (m_listening) {
+            const int pending = m_ai->pendingCount();
+            setStatus(pending > 0
+                          ? QStringLiteral("回答中（排队 %1）").arg(pending)
+                          : QStringLiteral("面试中…"),
+                      QStringLiteral("#5ad469"));
+        }
     });
     connect(m_ai, &AIClient::failed, this, [this](const QString &err) {
         appendLog(QStringLiteral("[AI 错误] %1").arg(err), QStringLiteral("#ff6b6b"));
+        if (m_session)
+            m_session->log(QStringLiteral("error"), {{QStringLiteral("text"), err}});
+        if (m_listening)
+            setStatus(QStringLiteral("面试中…"), QStringLiteral("#5ad469"));
     });
 }
 
@@ -140,7 +196,7 @@ void MainWindow::buildUi()
     lay->addWidget(m_status);
     setStatus(QStringLiteral("就绪"), QStringLiteral("#8b8b9e"));
 
-    m_btn = new QPushButton(QStringLiteral("开始监听"), root);
+    m_btn = new QPushButton(QStringLiteral("开始面试"), root);
     m_btn->setObjectName(QStringLiteral("primary"));
     m_btn->setCursor(Qt::PointingHandCursor);
     lay->addWidget(m_btn);
@@ -157,16 +213,43 @@ void MainWindow::toggleListening()
     if (!m_listening) {
         if (m_asr->start()) {
             m_listening = true;
-            m_btn->setText(QStringLiteral("停止监听"));
-            setStatus(QStringLiteral("监听中…"), QStringLiteral("#5ad469"));
-            appendLog(QStringLiteral("[系统] 已开始监听"), QStringLiteral("#8b8b9e"));
+            m_btn->setText(QStringLiteral("结束面试"));
+            setStatus(QStringLiteral("面试中…"), QStringLiteral("#5ad469"));
+            appendLog(QStringLiteral("[系统] 面试开始"), QStringLiteral("#8b8b9e"));
+            m_ai->resetMemory();
+            if (m_memory)
+                m_ai->setBaseContext(m_memory->baseContext());
+            if (m_asrCandidate && m_cfg.candidateAsr && !m_asrCandidate->start())
+                appendLog(QStringLiteral("[系统] 候选人麦克风未启动（不影响面试官识别）"),
+                          QStringLiteral("#ffb86b"));
+            stopSession();
+            m_session = new SessionLogger();
+            m_session->start();
         }
     } else {
         m_asr->stop();
+        if (m_asrCandidate)
+            m_asrCandidate->stop();
         m_listening = false;
-        m_btn->setText(QStringLiteral("开始监听"));
-        setStatus(QStringLiteral("已停止"), QStringLiteral("#8b8b9e"));
-        appendLog(QStringLiteral("[系统] 已停止监听"), QStringLiteral("#8b8b9e"));
+        m_btn->setText(QStringLiteral("开始面试"));
+        setStatus(QStringLiteral("面试已结束"), QStringLiteral("#8b8b9e"));
+        appendLog(QStringLiteral("[系统] 面试结束"), QStringLiteral("#8b8b9e"));
+        stopSession();
+    }
+}
+
+void MainWindow::stopSession()
+{
+    if (!m_session)
+        return;
+    const QString sessionPath = m_session->path();
+    m_session->finish();
+    delete m_session;
+    m_session = nullptr;
+
+    if (!sessionPath.isEmpty()) {
+        EpisodeArchiver archiver(m_cfg);
+        archiver.archive(sessionPath);
     }
 }
 
@@ -217,6 +300,18 @@ void MainWindow::applyUnshareable()
     const HWND hwnd = reinterpret_cast<HWND>(winId());
     SetWindowDisplayAffinity(hwnd, 0x00000011);
 #endif
+}
+
+void MainWindow::closeEvent(QCloseEvent *e)
+{
+    if (m_listening) {
+        m_asr->stop();
+        if (m_asrCandidate)
+            m_asrCandidate->stop();
+        m_listening = false;
+    }
+    stopSession();
+    QWidget::closeEvent(e);
 }
 
 void MainWindow::showEvent(QShowEvent *e)

@@ -34,6 +34,20 @@
   .judge details { margin-top: 4px; }
   .judge summary { cursor: pointer; color: #9a9ab0; }
   .judge .reason { color: #8b8b9e; margin: 2px 0 4px; line-height: 1.4; }
+  #historySec { margin: 4px 20px 0; }
+  #historySec summary { cursor: pointer; font-size: 13px; color: #9a9ab0; padding: 10px 0 8px; font-weight: 500; }
+  table.hist { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.hist th, table.hist td { padding: 6px 8px; border-bottom: 1px solid #22232f; text-align: left; }
+  table.hist tr[data-idx] { cursor: pointer; }
+  table.hist tr[data-idx]:hover { background: #161822; }
+  table.hist tr.sel { background: #1b1c2a; }
+  table.hist .up { color: #5ad469; }
+  table.hist .down { color: #ff8080; }
+  #metaBox { margin: 12px 20px 0; background: #141620; border: 1px solid #262636; border-radius: 12px; padding: 0 14px 12px; }
+  #metaBox summary { cursor: pointer; color: #c9c9d8; padding: 10px 0; font-size: 13px; }
+  #metaBox h3 { font-size: 12px; color: #9a9ab0; margin: 12px 0 6px; font-weight: 500; }
+  #metaBox pre { white-space: pre-wrap; word-break: break-word; background: #0f1117; border: 1px solid #22232f; border-radius: 8px; padding: 10px; max-height: 260px; overflow: auto; font-size: 12px; line-height: 1.5; color: #d6d6e2; margin: 0; }
+  .metaInfo { font-size: 12px; padding-bottom: 6px; }
   .scorebox { display: flex; flex-direction: column; gap: 4px; min-width: 132px; }
   .scorebox label { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: #9a9ab0; }
   .scorebox select { padding: 2px 4px; font-size: 12px; width: 54px; }
@@ -41,16 +55,59 @@
   .pass { color: #5ad469; }
   .fail { color: #ff8080; }
   .pending { color: #8b8b9e; }
+  .tabs { display: flex; gap: 8px; padding: 12px 20px 0; }
+  .tabs button { background: #1b1c26; color: #c9c9d8; border: 1px solid #33344a; border-radius: 8px; padding: 6px 14px; font-size: 13px; cursor: pointer; }
+  .tabs button.active { background: #7c5cff; border-color: #7c5cff; color: #fff; }
+  .epToolbar { display: flex; gap: 10px; padding: 14px 20px; align-items: center; flex-wrap: wrap; }
+  .epToolbar input { background: #1b1c26; color: #e6e6ee; border: 1px solid #33344a; border-radius: 8px; padding: 6px 10px; font-size: 13px; width: 280px; }
+  .epCard { margin: 0 20px 14px; background: #141620; border: 1px solid #262636; border-radius: 12px; padding: 14px; }
+  .epCard.hiddenEp { opacity: 0.45; }
+  .epCard h3 { margin: 0; font-size: 14px; color: #e6e6ee; }
+  .epHead { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .epCard .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .epCard .chip { font-size: 11px; color: #b9a6ff; border: 1px solid #3a3357; border-radius: 999px; padding: 1px 8px; }
+  .epCard label { display: block; font-size: 12px; color: #9a9ab0; margin: 10px 0 4px; }
+  .epCard textarea { width: 100%; min-height: 54px; background: #0f1117; color: #d6d6e2; border: 1px solid #22232f; border-radius: 8px; padding: 8px; font-size: 12px; line-height: 1.5; resize: vertical; }
+  .epActions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .epActions button { background: #1b1c26; color: #e6e6ee; border: 1px solid #33344a; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+  .epActions button.primary { background: #7c5cff; border-color: #7c5cff; }
+  .epEmpty { padding: 30px 20px; color: #8b8b9e; }
+  .epNote { padding: 0 20px; color: #8b8b9e; font-size: 12px; }
 </style>
 </head>
 <body>
+<div class="tabs">
+  <button id="tabEvalBtn" class="active">Eval 看板</button>
+  <button id="tabEpBtn">Episode 维护</button>
+</div>
+<div id="tab-eval">
 <header>
   <h1>会议 AI 助手 · Eval 看板</h1>
   <select id="runSel"></select>
+  <select id="filterSel">
+    <option value="all">全部</option>
+    <option value="fail">只看不通过</option>
+    <option value="lt35">&lt;3.5</option>
+  </select>
   <button id="exportBtn" class="primary">导出评分</button>
+  <button id="exportFailBtn">导出失败清单</button>
   <span class="muted" id="runInfo"></span>
 </header>
 <div class="cards" id="cards"></div>
+<details id="metaBox">
+  <summary>当前配置：系统提示词 / 评分规则 / 裁判提示词</summary>
+  <div class="metaInfo muted" id="metaInfo"></div>
+  <h3>系统提示词 <span class="muted" id="sysHash"></span></h3>
+  <pre id="sysPrompt"></pre>
+  <h3>评分规则（rubric）</h3>
+  <pre id="rubric"></pre>
+  <h3>裁判提示词</h3>
+  <pre id="judgePrompt"></pre>
+</details>
+<details id="historySec">
+  <summary>历史 Run（看是否提升）</summary>
+  <div id="history"></div>
+</details>
 <main>
   <table>
     <thead>
@@ -63,24 +120,39 @@
   </table>
   <div class="empty" id="empty" style="display:none">还没有评测结果，先运行 <code>MeetingAI.exe --eval</code>。</div>
 </main>
+</div>
+<div id="tab-episodes" style="display:none">
+  <div class="epToolbar">
+    <input id="epSearch" placeholder="搜索主题 / 摘要 / 弱项" />
+    <button id="epExportAll">导出全部</button>
+    <span class="muted" id="epCount"></span>
+  </div>
+  <div class="epNote">编辑后保存到 <code>memory/episodes/&lt;id&gt;.json</code>；保存后重新生成看板<span class="muted">（--dashboard）</span>即可刷新。</div>
+  <div id="epList"></div>
+  <div class="epEmpty" id="epEmpty" style="display:none">还没有 episode。运行一次监听/停止，或执行 --archive-session。</div>
+</div>
 <script>
 const RUNS = __RUNS_JSON__;
+const META = __META_JSON__;
+const EPISODES = __EPISODES_JSON__;
 
 const DIMS = [
   { key: 'relevance',    label: '相关', weight: 0.30 },
   { key: 'factuality',   label: '事实', weight: 0.35 },
   { key: 'spoken_style', label: '口语', weight: 0.15 },
-  { key: 'length',       label: '长度', weight: 0.10 },
+  { key: 'length',       label: '密度', weight: 0.10 },
   { key: 'followup',     label: '追问', weight: 0.10 },
 ];
 const PASS_OVERALL = 3.5;
 const PASS_FACT = 3;
 
 const runSel = document.getElementById('runSel');
+const filterSel = document.getElementById('filterSel');
 const tbody = document.getElementById('tbody');
 const cards = document.getElementById('cards');
 const runInfo = document.getElementById('runInfo');
 const empty = document.getElementById('empty');
+const historyEl = document.getElementById('history');
 
 function fmt(n) { return (n === undefined || n === null) ? '-' : n; }
 function esc(s) {
@@ -116,6 +188,25 @@ function passState(scores) {
   const ov = computeOverall(scores);
   if (ov === null || !(scores.factuality > 0)) return 'pending';
   return (ov >= PASS_OVERALL && scores.factuality >= PASS_FACT) ? 'pass' : 'fail';
+}
+function passesFilter(it, run, idx) {
+  const mode = filterSel.value;
+  if (mode === 'all') return true;
+  const sc = getScores(run, idx, it);
+  const ov = computeOverall(sc);
+  if (mode === 'lt35') return ov !== null && ov < 3.5;
+  if (mode === 'fail') return passState(sc) === 'fail';
+  return true;
+}
+
+if (META) {
+  document.getElementById('sysPrompt').textContent = META.system_prompt || '';
+  document.getElementById('rubric').textContent = META.rubric || '';
+  document.getElementById('judgePrompt').textContent = META.judge_prompt || '';
+  document.getElementById('sysHash').textContent =
+    META.system_prompt_hash ? 'hash ' + META.system_prompt_hash : '';
+  document.getElementById('metaInfo').textContent =
+    '生成于 ' + (META.generated_at || '-') + ' · 当前文件内容（历史 run 的 prompt 指纹见下方历史表）';
 }
 
 RUNS.forEach((r, i) => {
@@ -166,7 +257,12 @@ function render(i) {
   const avgOv = ovN ? (ovSum / ovN).toFixed(2) : '-';
   const passRate = decided ? Math.round(passed / decided * 100) + '%' : '-';
 
-  runInfo.textContent = 'model: ' + (r.model || '-') + ' · 运行于 ' + r.run;
+  const phItem = items.find(it => it.prompt_hash);
+  const ph = phItem ? phItem.prompt_hash : '-';
+  const phDiff = (ph !== '-' && META && META.system_prompt_hash && ph !== META.system_prompt_hash)
+    ? ' (与当前 prompt 不同)' : '';
+  runInfo.textContent = 'model: ' + (r.model || '-') + ' · prompt ' + ph + phDiff
+    + ' · 运行于 ' + r.run;
 
   cards.innerHTML = '';
   addCard('题数', items.length);
@@ -183,14 +279,28 @@ function render(i) {
   });
 
   tbody.innerHTML = '';
-  const maxLat = Math.max(1, ...items.map(it => Number(it.latencyMs) || 0));
+  const view = [];
   items.forEach((it, idx) => {
+    if (passesFilter(it, r.run, idx)) view.push({ it, idx });
+  });
+  const maxLat = Math.max(1, ...items.map(it => Number(it.latencyMs) || 0));
+  if (!view.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 9;
+    td.className = 'muted';
+    td.textContent = '当前筛选下没有题目。';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
+  view.forEach(({ it, idx }) => {
     const u = it.usage || {};
     const beat = Math.max(2, Math.round((Number(it.latencyMs) || 0) / maxLat * 100));
     const tr = document.createElement('tr');
 
     const tdId = document.createElement('td');
-    tdId.textContent = (it.id != null ? it.id : idx + 1);
+    const dispId = (it.id != null ? it.id : idx + 1) + (it.turn ? '.' + it.turn : '');
+    tdId.textContent = dispId;
 
     const tdTag = document.createElement('td');
     if (it.tag) {
@@ -264,8 +374,24 @@ function render(i) {
               + esc(jd.reason || '') + '</div>';
           }
         });
+        let cover = '';
+        if (it.judge.expected_points && it.judge.expected_points.length) {
+          const cov = Array.isArray(it.judge.covered_points) ? it.judge.covered_points : [];
+          const covered = cov.filter(Boolean).length;
+          cover = '<div class="reason"><b>要点覆盖 ' + covered + '/'
+            + it.judge.expected_points.length + '</b></div>';
+          if (Array.isArray(it.judge.missing_points) && it.judge.missing_points.length) {
+            cover += it.judge.missing_points.map(x =>
+              '<div class="reason">· 未覆盖：' + esc(x) + '</div>').join('');
+          }
+        }
+        let weak = '';
+        if (Array.isArray(it.judge.weaknesses) && it.judge.weaknesses.length) {
+          weak = '<div class="reason"><b>不足：</b></div>'
+            + it.judge.weaknesses.map(w => '<div class="reason">· ' + esc(w) + '</div>').join('');
+        }
         tdJ.innerHTML = '<span class="' + jp + '">裁判 ' + jov + ' · ' + jt + '</span>'
-          + '<details><summary>理由</summary>' + reasons
+          + '<details><summary>理由</summary>' + reasons + cover + weak
           + '<div class="muted">' + esc(it.judge.summary || '') + '</div></details>';
       }
     } else {
@@ -275,9 +401,83 @@ function render(i) {
     [tdId, tdTag, tdQ, tdA, tdLat, tdP, tdC, tdH, tdS, tdJ].forEach(td => tr.appendChild(td));
     tbody.appendChild(tr);
   });
+
+  renderHistory();
+}
+
+function runMetrics(r) {
+  const items = r.items || [];
+  let pass = 0, decided = 0, ovSum = 0, ovN = 0, latSum = 0, ph = '-';
+  items.forEach((it, idx) => {
+    if (ph === '-' && it.prompt_hash) ph = it.prompt_hash;
+    const sc = getScores(r.run, idx, it);
+    const ps = passState(sc);
+    if (ps !== 'pending') { decided++; if (ps === 'pass') pass++; }
+    const ov = computeOverall(sc);
+    if (ov !== null) { ovSum += ov; ovN++; }
+    latSum += Number(it.latencyMs) || 0;
+  });
+  return {
+    n: items.length,
+    pass: pass,
+    decided: decided,
+    rate: decided ? pass / decided : null,
+    avg: ovN ? ovSum / ovN : null,
+    lat: items.length ? Math.round(latSum / items.length) : 0,
+    ph: ph,
+    model: r.model || '-',
+  };
+}
+
+function renderHistory() {
+  if (!historyEl) return;
+  const hist = RUNS.slice().reverse();
+  let html = '<table class="hist"><thead><tr>'
+    + '<th>Run</th><th>Prompt</th><th>模型</th><th>题数</th>'
+    + '<th>通过率</th><th>Δ通过率</th><th>平均综合</th><th>Δ综合</th><th>平均延迟</th>'
+    + '</tr></thead><tbody>';
+  let prev = null;
+
+  hist.forEach(r => {
+    const m = runMetrics(r);
+    const dRate = (prev && prev.rate != null && m.rate != null) ? m.rate - prev.rate : null;
+    const dAvg = (prev && prev.avg != null && m.avg != null) ? m.avg - prev.avg : null;
+    const idx = RUNS.indexOf(r);
+    const sel = Number(runSel.value) === idx ? ' class="sel"' : '';
+
+    const rateTxt = m.rate == null ? '-' : Math.round(m.rate * 100) + '%';
+    const dRateTxt = dRate == null ? '-' : ((dRate >= 0 ? '+' : '') + Math.round(dRate * 100) + '%');
+    const dRateCls = dRate == null ? '' : (dRate >= 0 ? 'up' : 'down');
+    const avgTxt = m.avg == null ? '-' : m.avg.toFixed(2);
+    const dAvgTxt = dAvg == null ? '-' : ((dAvg >= 0 ? '+' : '') + dAvg.toFixed(2));
+    const dAvgCls = dAvg == null ? '' : (dAvg >= 0 ? 'up' : 'down');
+
+    html += '<tr data-idx="' + idx + '"' + sel + '>'
+      + '<td>' + esc(r.run) + '</td>'
+      + '<td>' + esc(m.ph) + '</td>'
+      + '<td>' + esc(m.model) + '</td>'
+      + '<td>' + m.n + '</td>'
+      + '<td>' + rateTxt + '</td>'
+      + '<td class="' + dRateCls + '">' + dRateTxt + '</td>'
+      + '<td>' + avgTxt + '</td>'
+      + '<td class="' + dAvgCls + '">' + dAvgTxt + '</td>'
+      + '<td>' + m.lat + ' ms</td>'
+      + '</tr>';
+    prev = { rate: m.rate, avg: m.avg };
+  });
+
+  html += '</tbody></table>';
+  historyEl.innerHTML = html;
+  historyEl.querySelectorAll('tr[data-idx]').forEach(tr => {
+    tr.addEventListener('click', () => {
+      runSel.value = tr.getAttribute('data-idx');
+      render(Number(runSel.value));
+    });
+  });
 }
 
 runSel.addEventListener('change', () => render(Number(runSel.value)));
+filterSel.addEventListener('change', () => render(Number(runSel.value)));
 
 document.getElementById('exportBtn').addEventListener('click', () => {
   const out = [];
@@ -301,6 +501,182 @@ document.getElementById('exportBtn').addEventListener('click', () => {
   a.click();
   URL.revokeObjectURL(a.href);
 });
+
+document.getElementById('exportFailBtn').addEventListener('click', () => {
+  const r = RUNS[Number(runSel.value)];
+  if (!r) return;
+  const items = r.items || [];
+  let md = '# Eval 失败清单\n\n- run: ' + r.run + '\n- model: ' + (r.model || '-') + '\n\n';
+  let n = 0;
+  items.forEach((it, idx) => {
+    const sc = getScores(r.run, idx, it);
+    const ov = computeOverall(sc);
+    const failed = passState(sc) === 'fail' || (ov !== null && ov < 3.5);
+    if (!failed) return;
+    n++;
+    md += '## #' + (it.id != null ? it.id : idx + 1) + ' 综合 '
+      + (ov === null ? '-' : ov.toFixed(2)) + '\n\n';
+    md += '**问题**：' + (it.question || '') + '\n\n';
+    const ans = it.error ? ('错误: ' + it.error) : (it.answer || '');
+    md += '**回答**：\n\n> ' + ans.replace(/\n/g, '\n> ') + '\n\n';
+    if (it.judge && Array.isArray(it.judge.missing_points) && it.judge.missing_points.length) {
+      md += '**未覆盖要点**：\n';
+      it.judge.missing_points.forEach(x => { md += '- ' + x + '\n'; });
+      md += '\n';
+    }
+    if (it.judge && Array.isArray(it.judge.weaknesses) && it.judge.weaknesses.length) {
+      md += '**不足**：\n';
+      it.judge.weaknesses.forEach(x => { md += '- ' + x + '\n'; });
+      md += '\n';
+    }
+    if (it.judge && it.judge.summary) md += '**裁判总结**：' + it.judge.summary + '\n\n';
+    md += '---\n\n';
+  });
+  if (!n) md += '_当前 run 没有失败 case。_\n';
+  const blob = new Blob([md], { type: 'text/markdown' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'failures-' + r.run + '.md';
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+// ---- tabs / episodes ----
+const tabEvalBtn = document.getElementById('tabEvalBtn');
+const tabEpBtn = document.getElementById('tabEpBtn');
+const tabEval = document.getElementById('tab-eval');
+const tabEp = document.getElementById('tab-episodes');
+function switchTab(name) {
+  const evalOn = name === 'eval';
+  tabEval.style.display = evalOn ? '' : 'none';
+  tabEp.style.display = evalOn ? 'none' : '';
+  tabEvalBtn.classList.toggle('active', evalOn);
+  tabEpBtn.classList.toggle('active', !evalOn);
+  if (!evalOn) renderEpisodes();
+}
+tabEvalBtn.addEventListener('click', () => switchTab('eval'));
+tabEpBtn.addEventListener('click', () => switchTab('ep'));
+
+const epList = document.getElementById('epList');
+const epSearch = document.getElementById('epSearch');
+const epCount = document.getElementById('epCount');
+const epEmpty = document.getElementById('epEmpty');
+
+function epKey(id) { return 'episodeDraft:' + id; }
+function epDraft(id) {
+  try { return JSON.parse(localStorage.getItem(epKey(id)) || 'null') || {}; } catch (e) { return {}; }
+}
+function epStore(id, st) { localStorage.setItem(epKey(id), JSON.stringify(st)); }
+function epState(ep) {
+  const d = epDraft(ep.id);
+  return {
+    summary: d.summary != null ? d.summary : (ep.summary || ''),
+    weak: d.weak != null ? d.weak : (Array.isArray(ep.weak_points) ? ep.weak_points.join('\n') : ''),
+    open: d.open != null ? d.open : (Array.isArray(ep.open_questions) ? ep.open_questions.join('\n') : ''),
+    hidden: !!d.hidden,
+  };
+}
+function epBuild(ep) {
+  const st = epState(ep);
+  const out = Object.assign({}, ep);
+  out.summary = st.summary.trim();
+  out.weak_points = st.weak.split('\n').map(x => x.trim()).filter(Boolean);
+  out.open_questions = st.open.split('\n').map(x => x.trim()).filter(Boolean);
+  if (st.hidden) out.hidden = true;
+  return out;
+}
+function epDownload(name, obj) {
+  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+async function epSaveFile(ep) {
+  const text = JSON.stringify(ep, null, 2);
+  if (window.showSaveFilePicker) {
+    try {
+      const h = await window.showSaveFilePicker({
+        suggestedName: (ep.id || 'episode') + '.json',
+        types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }],
+      });
+      const w = await h.createWritable();
+      await w.write(text);
+      await w.close();
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+  }
+  epDownload((ep.id || 'episode') + '.json', ep);
+}
+function renderEpisodes() {
+  if (!epList) return;
+  const q = (epSearch.value || '').trim().toLowerCase();
+  epList.innerHTML = '';
+  let shown = 0;
+  EPISODES.forEach(ep => {
+    const st = epState(ep);
+    const hay = [ep.id, ep.date, (ep.topics || []).join(' '), st.summary, st.weak, st.open]
+      .join(' ').toLowerCase();
+    if (q && !hay.includes(q)) return;
+    shown++;
+    const card = document.createElement('div');
+    card.className = 'epCard' + (st.hidden ? ' hiddenEp' : '');
+
+    const head = document.createElement('div'); head.className = 'epHead';
+    const h3 = document.createElement('h3'); h3.textContent = ep.id + ' · ' + (ep.date || '');
+    const chips = document.createElement('div'); chips.className = 'chips';
+    (ep.topics || []).forEach(t => {
+      const c = document.createElement('span'); c.className = 'chip'; c.textContent = t; chips.appendChild(c);
+    });
+    const meta = document.createElement('span'); meta.className = 'muted';
+    const stats = ep.stats || {};
+    meta.textContent = '题数 ' + (stats.questions || '-') + ' · 错误 ' + (stats.errors || 0);
+    head.appendChild(h3); head.appendChild(chips); head.appendChild(meta);
+    card.appendChild(head);
+
+    function area(labelText, value, onInput) {
+      const lab = document.createElement('label'); lab.textContent = labelText;
+      const ta = document.createElement('textarea'); ta.value = value;
+      ta.addEventListener('input', onInput);
+      card.appendChild(lab); card.appendChild(ta);
+      return ta;
+    }
+    const taSum = area('摘要', st.summary, () => {
+      const s = epState(ep); s.summary = taSum.value; epStore(ep.id, s);
+    });
+    const taWeak = area('弱项（一行一条）', st.weak, () => {
+      const s = epState(ep); s.weak = taWeak.value; epStore(ep.id, s);
+    });
+    const taOpen = area('未决问题（一行一条）', st.open, () => {
+      const s = epState(ep); s.open = taOpen.value; epStore(ep.id, s);
+    });
+
+    const actions = document.createElement('div'); actions.className = 'epActions';
+    const btnSave = document.createElement('button'); btnSave.className = 'primary'; btnSave.textContent = '保存到文件';
+    btnSave.addEventListener('click', () => epSaveFile(epBuild(ep)));
+    const btnExport = document.createElement('button'); btnExport.textContent = '导出 JSON';
+    btnExport.addEventListener('click', () => epDownload(ep.id + '.json', epBuild(ep)));
+    const btnReset = document.createElement('button'); btnReset.textContent = '恢复原样';
+    btnReset.addEventListener('click', () => { localStorage.removeItem(epKey(ep.id)); renderEpisodes(); });
+    const btnHide = document.createElement('button'); btnHide.textContent = st.hidden ? '取消忽略' : '忽略';
+    btnHide.addEventListener('click', () => {
+      const s = epState(ep); s.hidden = !s.hidden; epStore(ep.id, s); renderEpisodes();
+    });
+    [btnSave, btnExport, btnReset, btnHide].forEach(b => actions.appendChild(b));
+    card.appendChild(actions);
+    epList.appendChild(card);
+  });
+  epCount.textContent = '显示 ' + shown + ' / ' + EPISODES.length;
+  epEmpty.style.display = EPISODES.length ? 'none' : 'block';
+}
+document.getElementById('epExportAll').addEventListener('click', () => {
+  epDownload('episodes_edited.json', EPISODES.map(epBuild));
+});
+epSearch.addEventListener('input', renderEpisodes);
+renderEpisodes();
 
 if (RUNS.length) {
   runSel.value = '0';

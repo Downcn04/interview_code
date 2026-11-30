@@ -9,6 +9,8 @@ public:
 
     int run(const QString &questionsPath = QString());
     int judge(const QString &resultsPath = QString());
+    int pairwise(const QString &fileA = QString(), const QString &fileB = QString());
+    int report(const QString &judgedPath = QString());
 
     static int generateDashboard();
     static QString projectRoot();

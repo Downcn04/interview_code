@@ -18,6 +18,8 @@
 #include "aliyunasr.h"
 #include "aiclient.h"
 #include "evalrunner.h"
+#include "episodearchiver.h"
+#include "loopbackaudio.h"
 
 int main(int argc, char *argv[])
 {
@@ -132,6 +134,76 @@ int main(int argc, char *argv[])
             path = args.at(idx + 1);
         EvalRunner runner(cfg);
         return runner.judge(path) > 0 ? 0 : 1;
+    }
+
+    if (args.contains(QStringLiteral("--pairwise"))) {
+        QString a;
+        QString b;
+        const int idx = args.indexOf(QStringLiteral("--pairwise"));
+        if (idx >= 0 && idx + 1 < args.size()
+            && !args.at(idx + 1).startsWith(QStringLiteral("--")))
+            a = args.at(idx + 1);
+        if (idx >= 0 && idx + 2 < args.size()
+            && !args.at(idx + 2).startsWith(QStringLiteral("--")))
+            b = args.at(idx + 2);
+        EvalRunner runner(cfg);
+        return runner.pairwise(a, b) > 0 ? 0 : 1;
+    }
+
+    if (args.contains(QStringLiteral("--report"))) {
+        QString path;
+        const int idx = args.indexOf(QStringLiteral("--report"));
+        if (idx >= 0 && idx + 1 < args.size()
+            && !args.at(idx + 1).startsWith(QStringLiteral("--")))
+            path = args.at(idx + 1);
+        EvalRunner runner(cfg);
+        return runner.report(path) > 0 ? 0 : 1;
+    }
+
+    if (args.contains(QStringLiteral("--archive-session"))) {
+        const int idx = args.indexOf(QStringLiteral("--archive-session"));
+        QString path;
+        if (idx >= 0 && idx + 1 < args.size())
+            path = args.at(idx + 1);
+        if (path.isEmpty()) {
+            std::fprintf(stderr, "usage: MeetingAI.exe --archive-session <session.jsonl>\n");
+            return 1;
+        }
+        EpisodeArchiver archiver(cfg);
+        return archiver.archive(path) ? 0 : 1;
+    }
+
+    if (args.contains(QStringLiteral("--list-audio"))) {
+        const QStringList devs = LoopbackAudio::listRenderDevices();
+        std::printf("Render devices:\n");
+        for (const QString &d : devs)
+            std::printf(" - %s\n", d.toUtf8().constData());
+        return 0;
+    }
+
+    if (args.contains(QStringLiteral("--test-loopback"))) {
+        LoopbackAudio lb;
+        QEventLoop loop;
+        QTimer timer;
+        timer.setSingleShot(true);
+        QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
+        qint64 bytes = 0;
+        QObject::connect(&lb, &LoopbackAudio::pcmReady, &loop,
+                         [&](const QByteArray &p) { bytes += p.size(); });
+        QObject::connect(&lb, &LoopbackAudio::errorOccurred, &loop,
+                         [&](const QString &e) {
+            std::fprintf(stderr, "LOOPBACK ERROR: %s\n", e.toUtf8().constData());
+            loop.quit();
+        });
+        if (!lb.start()) {
+            std::fprintf(stderr, "LOOPBACK START FAILED\n");
+            return 1;
+        }
+        timer.start(2000);
+        loop.exec();
+        lb.stop();
+        std::printf("LOOPBACK OK bytes=%lld\n", static_cast<long long>(bytes));
+        return 0;
     }
 
     if (args.contains(QStringLiteral("--ask"))) {

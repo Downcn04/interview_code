@@ -13,17 +13,29 @@ endif()
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets Multimedia Network WebSockets)
 
-add_executable(MeetingAI
+set(SOURCES
     src/main.cpp
     src/mainwindow.cpp
     src/asrbackend.h
     src/aliyunasr.cpp
     src/turnassembler.cpp
     src/evalrunner.cpp
+    src/sessionlogger.cpp
+    src/episodearchiver.cpp
+    src/loopbackaudio.cpp
+    src/memorystore.cpp
     src/aiclient.cpp
     src/config.cpp
 )
 
-target_link_libraries(MeetingAI PRIVATE Qt6::Widgets Qt6::Multimedia Qt6::Network Qt6::WebSockets)
+add_executable(MeetingAI WIN32 ${SOURCES})
+add_executable(MeetingAI-cli ${SOURCES})
 
-install(TARGETS MeetingAI RUNTIME DESTINATION .)
+foreach(target MeetingAI MeetingAI-cli)
+    target_link_libraries(${target} PRIVATE Qt6::Widgets Qt6::Multimedia Qt6::Network Qt6::WebSockets)
+    if (WIN32)
+        target_link_libraries(${target} PRIVATE ole32 uuid propsys)
+    endif()
+endforeach()
+
+install(TARGETS MeetingAI MeetingAI-cli RUNTIME DESTINATION .)

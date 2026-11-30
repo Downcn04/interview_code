@@ -5,6 +5,9 @@ struct Config {
     QString aiBaseUrl;
     QString aiApiKey;
     QString aiModel;
+    QString audioSource;
+    QString audioInput;
+    QString loopbackDevice;
     QString aliyunAppKey;
     QString aliyunAkId;
     QString aliyunAkSecret;
@@ -15,9 +18,11 @@ struct Config {
     QString judgeApiKey;
     QString judgeModel;
     QString systemPrompt;
+    bool candidateAsr = true;
     int historyTurns = 8;
-    int turnDebounceMs = 800;
-    int turnMaxWaitMs = 6000;
+    int turnDebounceMs = 900;
+    int turnNormalMs = 1800;
+    int turnMaxWaitMs = 25000;
 
     static Config load();
 };

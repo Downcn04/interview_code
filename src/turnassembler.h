@@ -6,7 +6,7 @@
 class TurnAssembler : public QObject {
     Q_OBJECT
 public:
-    TurnAssembler(int debounceMs, int maxWaitMs, QObject *parent = nullptr);
+    TurnAssembler(int fastMs, int normalMs, int maxWaitMs, QObject *parent = nullptr);
 
     void push(const QString &finalText);
     void flush();
@@ -15,12 +15,16 @@ signals:
     void questionReady(const QString &text);
 
 private:
-    void onDebounce();
+    void onFast();
+    void onNormal();
+    bool looksComplete(const QString &text) const;
     void emitAndClear();
 
-    int m_debounceMs;
+    int m_fastMs;
+    int m_normalMs;
     int m_maxWaitMs;
-    QTimer m_debounce;
+    QTimer m_fast;
+    QTimer m_normal;
     QTimer m_maxWait;
     QString m_buffer;
 };

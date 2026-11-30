@@ -20,6 +20,8 @@
 #include <QUrlQuery>
 #include <QWebSocket>
 
+#include "loopbackaudio.h"
+
 #include <cmath>
 #include <cstring>
 
@@ -153,6 +155,9 @@ AliyunAsr::AliyunAsr(const QString &appKey,
                      const QString &region,
                      const QString &token,
                      const QString &wsUrl,
+                     const QString &audioSource,
+                     const QString &audioInput,
+                     const QString &loopbackDevice,
                      QObject *parent)
     : AsrBackend(parent)
     , m_appKey(appKey)
@@ -163,6 +168,9 @@ AliyunAsr::AliyunAsr(const QString &appKey,
     , m_wsUrl(wsUrl.isEmpty()
                   ? QStringLiteral("wss://nls-gateway-cn-shanghai.aliyuncs.com/ws/v1")
                   : wsUrl)
+    , m_audioSource(audioSource.isEmpty() ? QStringLiteral("mic") : audioSource)
+    , m_audioInput(audioInput)
+    , m_loopbackDevice(loopbackDevice)
 {
 }
 
@@ -197,29 +205,56 @@ bool AliyunAsr::start()
         return false;
     }
 
-    const QAudioDevice dev = QMediaDevices::defaultAudioInput();
-    if (dev.isNull()) {
-        emit errorOccurred(QStringLiteral("未找到麦克风输入设备"));
-        return false;
-    }
-
-    QAudioFormat fmt;
-    fmt.setSampleRate(16000);
-    fmt.setChannelCount(1);
-    fmt.setSampleFormat(QAudioFormat::Int16);
-    if (!dev.isFormatSupported(fmt))
-        fmt = dev.preferredFormat();
-    if (fmt.sampleFormat() != QAudioFormat::Int16) {
-        emit errorOccurred(QStringLiteral("当前录音设备不支持 16bit PCM 格式"));
-        return false;
-    }
-
-    m_sourceRate = fmt.sampleRate();
-    m_sourceChannels = fmt.channelCount();
-    m_mono.clear();
-    m_resamplePos = 0.0;
     m_pending.clear();
     m_taskId = uuid();
+
+    const bool loopback = m_audioSource.compare(QStringLiteral("loopback"),
+                                                Qt::CaseInsensitive) == 0;
+    QAudioDevice dev;
+    QAudioFormat fmt;
+
+    if (loopback) {
+        m_loopback = new LoopbackAudio(this);
+        connect(m_loopback, &LoopbackAudio::pcmReady, this, &AliyunAsr::handleLoopbackPcm);
+        connect(m_loopback, &LoopbackAudio::errorOccurred, this, [this](const QString &e) {
+            emit errorOccurred(e);
+        });
+        if (!m_loopback->start(m_loopbackDevice)) {
+            delete m_loopback;
+            m_loopback = nullptr;
+            return false;
+        }
+    } else {
+        dev = QMediaDevices::defaultAudioInput();
+        if (!m_audioInput.isEmpty()) {
+            const QList<QAudioDevice> inputs = QMediaDevices::audioInputs();
+            for (const QAudioDevice &d : inputs) {
+                if (d.description().contains(m_audioInput, Qt::CaseInsensitive)) {
+                    dev = d;
+                    break;
+                }
+            }
+        }
+        if (dev.isNull()) {
+            emit errorOccurred(QStringLiteral("未找到麦克风输入设备"));
+            return false;
+        }
+
+        fmt.setSampleRate(16000);
+        fmt.setChannelCount(1);
+        fmt.setSampleFormat(QAudioFormat::Int16);
+        if (!dev.isFormatSupported(fmt))
+            fmt = dev.preferredFormat();
+        if (fmt.sampleFormat() != QAudioFormat::Int16) {
+            emit errorOccurred(QStringLiteral("当前录音设备不支持 16bit PCM 格式"));
+            return false;
+        }
+
+        m_sourceRate = fmt.sampleRate();
+        m_sourceChannels = fmt.channelCount();
+        m_mono.clear();
+        m_resamplePos = 0.0;
+    }
 
     m_ws = new QWebSocket(QString(), QWebSocketProtocol::VersionLatest, this);
     QUrl url(m_wsUrl);
@@ -235,17 +270,19 @@ bool AliyunAsr::start()
                                        .arg(m_ws ? m_ws->errorString() : QString()));
             });
 
-    m_source = new QAudioSource(dev, fmt, this);
-    m_io = m_source->start();
-    if (!m_io) {
-        emit errorOccurred(QStringLiteral("无法启动音频采集"));
-        m_ws->deleteLater();
-        m_ws = nullptr;
-        m_source->deleteLater();
-        m_source = nullptr;
-        return false;
+    if (!loopback) {
+        m_source = new QAudioSource(dev, fmt, this);
+        m_io = m_source->start();
+        if (!m_io) {
+            emit errorOccurred(QStringLiteral("无法启动音频采集"));
+            m_ws->deleteLater();
+            m_ws = nullptr;
+            m_source->deleteLater();
+            m_source = nullptr;
+            return false;
+        }
+        connect(m_io, &QIODevice::readyRead, this, &AliyunAsr::handleAudio);
     }
-    connect(m_io, &QIODevice::readyRead, this, &AliyunAsr::handleAudio);
 
     m_running = true;
     m_ws->open(url);
@@ -271,6 +308,11 @@ void AliyunAsr::stop()
         m_source->stop();
         m_source->deleteLater();
         m_source = nullptr;
+    }
+    if (m_loopback) {
+        m_loopback->stop();
+        m_loopback->deleteLater();
+        m_loopback = nullptr;
     }
     m_running = false;
     m_started = false;
@@ -318,8 +360,13 @@ void AliyunAsr::onTextMessage(const QString &message)
         if (!text.isEmpty() && name == QStringLiteral("SentenceEnd"))
             emit textRecognized(text);
     } else if (name == QStringLiteral("TaskFailed")) {
-        const QString msg = payload.value(QStringLiteral("message")).toString();
-        emit errorOccurred(QStringLiteral("阿里云识别失败：%1").arg(msg));
+        const int status = header.value(QStringLiteral("status")).toInt();
+        QString detail = header.value(QStringLiteral("status_text")).toString();
+        if (detail.isEmpty())
+            detail = payload.value(QStringLiteral("message")).toString();
+        emit errorOccurred(QStringLiteral("阿里云识别失败：%1 (status=%2)")
+                               .arg(detail)
+                               .arg(status));
     } else if (name == QStringLiteral("TranscriptionCompleted")) {
         m_started = false;
     }
@@ -360,7 +407,7 @@ void AliyunAsr::handleAudio()
             pushSample(f);
         m_mono.clear();
     } else {
-        const double ratio = 16000.0 / static_cast<double>(m_sourceRate);
+        const double ratio = static_cast<double>(m_sourceRate) / 16000.0;
         while (m_resamplePos + 1.0 < static_cast<double>(m_mono.size())) {
             const int i0 = static_cast<int>(std::floor(m_resamplePos));
             const double frac = m_resamplePos - i0;
@@ -386,6 +433,20 @@ void AliyunAsr::handleAudio()
             m_pending = m_pending.right(cap);
     } else {
         sendAudio(out);
+    }
+}
+
+void AliyunAsr::handleLoopbackPcm(const QByteArray &pcm)
+{
+    if (pcm.isEmpty())
+        return;
+    if (!m_started) {
+        m_pending.append(pcm);
+        const int cap = 16000 * 2 * 10;
+        if (m_pending.size() > cap)
+            m_pending = m_pending.right(cap);
+    } else {
+        sendAudio(pcm);
     }
 }
 
