@@ -46,7 +46,7 @@ MainWindow::MainWindow(const Config &cfg, QWidget *parent)
                                    cfg.aliyunRegion, cfg.aliyunToken, cfg.aliyunWsUrl,
                                    QStringLiteral("mic"), cfg.audioInput, QString(), this);
     m_ai = new AIClient(cfg.aiBaseUrl, cfg.aiApiKey, cfg.aiModel, cfg.systemPrompt,
-                        cfg.historyTurns, this);
+                        cfg.historyTokenBudget, this);
     m_assembler = new TurnAssembler(cfg.turnDebounceMs, cfg.turnNormalMs,
                                     cfg.turnMaxWaitMs, this);
 
@@ -60,7 +60,7 @@ MainWindow::MainWindow(const Config &cfg, QWidget *parent)
         appendLog(QStringLiteral("[提问] %1").arg(q), QStringLiteral("#c9b6ff"));
         if (m_session)
             m_session->log(QStringLiteral("question"), {{QStringLiteral("text"), q}});
-        m_ai->ask(q, m_memory ? m_memory->projectBlockFor(q) : QString());
+        m_ai->ask(q, m_memory ? m_memory->contextForQuestion(q) : QString());
         setStatus(QStringLiteral("AI 回答中…"), QStringLiteral("#7c5cff"));
     });
     connect(m_asrCandidate, &AsrBackend::textRecognized, this, [this](const QString &text) {
@@ -75,6 +75,12 @@ MainWindow::MainWindow(const Config &cfg, QWidget *parent)
                            {{QStringLiteral("text"), QStringLiteral("[候选人ASR] ") + err}});
         if (m_asrCandidate)
             m_asrCandidate->stop();
+    });
+    connect(m_asrCandidate, &AsrBackend::infoMessage, this, [this](const QString &msg) {
+        appendLog(QStringLiteral("[麦克风] %1").arg(msg), QStringLiteral("#8b8b9e"));
+        if (m_session)
+            m_session->log(QStringLiteral("info"),
+                           {{QStringLiteral("text"), QStringLiteral("[候选人ASR] ") + msg}});
     });
     connect(m_asr, &AsrBackend::errorOccurred, this, [this](const QString &err) {
         appendLog(QStringLiteral("[错误] %1").arg(err), QStringLiteral("#ff6b6b"));
@@ -91,6 +97,18 @@ MainWindow::MainWindow(const Config &cfg, QWidget *parent)
         if (m_asr)
             m_asr->stop();
         stopSession();
+    });
+    connect(m_asr, &AsrBackend::infoMessage, this, [this](const QString &msg) {
+        appendLog(QStringLiteral("[连接] %1").arg(msg), QStringLiteral("#8b8b9e"));
+        if (m_session)
+            m_session->log(QStringLiteral("info"),
+                           {{QStringLiteral("text"), QStringLiteral("[面试官ASR] ") + msg}});
+        if (m_listening) {
+            if (msg.contains(QStringLiteral("后重连")))
+                setStatus(QStringLiteral("重连中…"), QStringLiteral("#ffb86b"));
+            else if (msg.contains(QStringLiteral("已重连")))
+                setStatus(QStringLiteral("面试中…"), QStringLiteral("#5ad469"));
+        }
     });
     connect(m_ai, &AIClient::answered, this, [this](const QString &reply) {
         appendLog(QStringLiteral("[AI] %1").arg(reply), QStringLiteral("#a6f6a6"));
@@ -217,8 +235,10 @@ void MainWindow::toggleListening()
             setStatus(QStringLiteral("面试中…"), QStringLiteral("#5ad469"));
             appendLog(QStringLiteral("[系统] 面试开始"), QStringLiteral("#8b8b9e"));
             m_ai->resetMemory();
-            if (m_memory)
-                m_ai->setBaseContext(m_memory->baseContext());
+            if (m_memory && m_memory->weakPointCount() > 0)
+                appendLog(QStringLiteral("[系统] 已加载最近 %1 条面试弱项")
+                              .arg(m_memory->weakPointCount()),
+                          QStringLiteral("#8b8b9e"));
             if (m_asrCandidate && m_cfg.candidateAsr && !m_asrCandidate->start())
                 appendLog(QStringLiteral("[系统] 候选人麦克风未启动（不影响面试官识别）"),
                           QStringLiteral("#ffb86b"));

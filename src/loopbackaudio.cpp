@@ -272,28 +272,33 @@ void LoopbackAudio::poll()
         if (FAILED(hr))
             break;
 
-        if (!(flags & AUDCLNT_BUFFERFLAGS_SILENT) && data && frames > 0) {
-            const int bytesPerSample = m_bits / 8;
-            const int frameBytes = bytesPerSample * m_channels;
-            for (UINT32 i = 0; i < frames; ++i) {
-                const BYTE *p = data + i * frameBytes;
-                float sum = 0.0f;
-                for (int c = 0; c < m_channels; ++c) {
-                    if (m_isFloat && bytesPerSample == 4) {
-                        float v = 0.0f;
-                        std::memcpy(&v, p + c * bytesPerSample, 4);
-                        sum += v;
-                    } else if (m_bits == 16) {
-                        qint16 v = 0;
-                        std::memcpy(&v, p + c * bytesPerSample, 2);
-                        sum += static_cast<float>(v) / 32768.0f;
-                    } else if (m_bits == 32) {
-                        qint32 v = 0;
-                        std::memcpy(&v, p + c * bytesPerSample, 4);
-                        sum += static_cast<float>(v) / 2147483648.0f;
+        if (frames > 0) {
+            if ((flags & AUDCLNT_BUFFERFLAGS_SILENT) || !data) {
+                for (UINT32 i = 0; i < frames; ++i)
+                    m_mono.append(0.0f);
+            } else {
+                const int bytesPerSample = m_bits / 8;
+                const int frameBytes = bytesPerSample * m_channels;
+                for (UINT32 i = 0; i < frames; ++i) {
+                    const BYTE *p = data + i * frameBytes;
+                    float sum = 0.0f;
+                    for (int c = 0; c < m_channels; ++c) {
+                        if (m_isFloat && bytesPerSample == 4) {
+                            float v = 0.0f;
+                            std::memcpy(&v, p + c * bytesPerSample, 4);
+                            sum += v;
+                        } else if (m_bits == 16) {
+                            qint16 v = 0;
+                            std::memcpy(&v, p + c * bytesPerSample, 2);
+                            sum += static_cast<float>(v) / 32768.0f;
+                        } else if (m_bits == 32) {
+                            qint32 v = 0;
+                            std::memcpy(&v, p + c * bytesPerSample, 4);
+                            sum += static_cast<float>(v) / 2147483648.0f;
+                        }
                     }
+                    m_mono.append(sum / static_cast<float>(m_channels));
                 }
-                m_mono.append(sum / static_cast<float>(m_channels));
             }
         }
         cap->ReleaseBuffer(frames);

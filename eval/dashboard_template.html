@@ -73,12 +73,44 @@
   .epActions button.primary { background: #7c5cff; border-color: #7c5cff; }
   .epEmpty { padding: 30px 20px; color: #8b8b9e; }
   .epNote { padding: 0 20px; color: #8b8b9e; font-size: 12px; }
+  .ctxToolbar { display: flex; gap: 10px; padding: 14px 20px; align-items: center; flex-wrap: wrap; }
+  .ctxNote { padding: 0 20px 10px; color: #8b8b9e; font-size: 12px; line-height: 1.6; }
+  .ctxStatus { font-size: 12px; color: #9a9ab0; }
+  .ctxStatus.ok { color: #5ad469; }
+  .ctxStatus.err { color: #ff8080; }
+  .ctxCard { margin: 0 20px 14px; background: #141620; border: 1px solid #262636; border-radius: 12px; padding: 14px; }
+  .ctxCard h3 { margin: 0; font-size: 14px; color: #e6e6ee; }
+  .ctxHead { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .ctxCard label { display: block; font-size: 12px; color: #9a9ab0; margin: 10px 0 4px; }
+  .ctxCard textarea { width: 100%; min-height: 150px; background: #0f1117; color: #d6d6e2; border: 1px solid #22232f; border-radius: 8px; padding: 10px; font-size: 12px; line-height: 1.55; font-family: Consolas, "Cascadia Mono", monospace; resize: vertical; white-space: pre; }
+  .ctxActions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .ctxActions button { background: #1b1c26; color: #e6e6ee; border: 1px solid #33344a; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+  .ctxActions button.primary { background: #7c5cff; border-color: #7c5cff; }
+  .todoToolbar { display: flex; gap: 10px; padding: 14px 20px; align-items: center; flex-wrap: wrap; }
+  .todoProgress { font-size: 13px; color: #c9c9d8; }
+  .todoGroup { margin: 0 20px 18px; }
+  .todoGroup h3 { margin: 14px 0 8px; font-size: 12px; color: #9a9ab0; letter-spacing: .08em; }
+  .todoItem { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; background: #141620; border: 1px solid #262636; border-radius: 10px; margin-bottom: 8px; cursor: pointer; }
+  .todoItem input { margin-top: 3px; accent-color: #7c5cff; }
+  .todoItem .t { font-size: 13px; color: #e6e6ee; }
+  .todoItem .d { font-size: 12px; color: #8b8b9e; margin-top: 3px; line-height: 1.5; }
+  .todoItem.done { opacity: .55; }
+  .todoItem.done .t { text-decoration: line-through; }
+  .todoEmpty { padding: 30px 20px; color: #8b8b9e; }
+  .sessQ { font-size: 13px; color: #e6e6ee; line-height: 1.55; white-space: pre-wrap; }
+  .sessLabel { font-size: 11px; color: #9a9ab0; margin: 9px 0 4px; }
+  .sessA { white-space: pre-wrap; line-height: 1.6; max-height: 240px; overflow: auto; background: #0f1117; border: 1px solid #22232f; border-radius: 8px; padding: 10px; font-size: 12px; color: #d6d6e2; }
+  .sessCand { white-space: pre-wrap; line-height: 1.6; background: #121a14; border: 1px solid #24382a; border-radius: 8px; padding: 10px; font-size: 12px; color: #b9e6c8; }
+  .sessMeta { font-size: 11px; color: #8b8b9e; margin-top: 6px; }
 </style>
 </head>
 <body>
 <div class="tabs">
   <button id="tabEvalBtn" class="active">Eval 看板</button>
   <button id="tabEpBtn">Episode 维护</button>
+  <button id="tabSessBtn">面试记录</button>
+  <button id="tabCtxBtn">项目卡维护</button>
+  <button id="tabTodoBtn">TODO</button>
 </div>
 <div id="tab-eval">
 <header>
@@ -131,10 +163,52 @@
   <div id="epList"></div>
   <div class="epEmpty" id="epEmpty" style="display:none">还没有 episode。运行一次监听/停止，或执行 --archive-session。</div>
 </div>
+<div id="tab-sessions" style="display:none">
+  <div class="epToolbar">
+    <select id="sessSel"></select>
+    <input id="sessSearch" placeholder="搜索问题 / AI 回答 / 你的回答" />
+    <span class="muted" id="sessInfo"></span>
+    <button id="sessExport">导出当前场次 Markdown</button>
+  </div>
+  <div class="epNote">原始记录来自 <code>sessions/*.jsonl</code>；「你的回答」需要 <code>CANDIDATE_ASR=1</code> 才会记录。</div>
+  <div id="sessList"></div>
+  <div class="epEmpty" id="sessEmpty" style="display:none">还没有 session。</div>
+</div>
+<div id="tab-context" style="display:none">
+  <div class="ctxToolbar">
+    <button id="ctxSaveAll" class="primary">选择 memory/projects 目录并保存全部</button>
+    <button id="ctxExportAll">导出全部文件</button>
+    <button id="ctxResetAll">放弃修改并重新载入</button>
+    <span class="ctxStatus" id="ctxStatus"></span>
+  </div>
+  <div class="ctxNote" id="ctxInfo"></div>
+  <div class="ctxNote">说明：保存会直接覆盖 <code>memory/projects/*.md</code>，建议先备份。文件头 <code>--- summary / keywords ---</code> 控制常驻项目索引与命中；<code>draft / confirmed</code> 是人工标记。候选关键词由卡片内容规则抽取，不调用 LLM，填入后请删改再保存。</div>
+  <div id="ctxList"></div>
+</div>
+<div id="tab-todos" style="display:none">
+  <div class="todoToolbar">
+    <span class="todoProgress" id="todoProgress"></span>
+    <select id="todoFilter">
+      <option value="all">全部</option>
+      <option value="pending">未完成</option>
+      <option value="done">已完成</option>
+    </select>
+    <button id="todoSave">保存 todos.json</button>
+    <button id="todoExport">导出 todos.json</button>
+    <button id="todoReset">取消全部勾选</button>
+    <span class="ctxStatus" id="todoStatus"></span>
+  </div>
+  <div class="ctxNote">TODO 来自 <code>eval/todos.json</code>；勾选状态保存在本机浏览器 localStorage。要新增/修改任务，编辑 <code>eval/todos.json</code> 后重新生成看板。</div>
+  <div id="todoList"></div>
+</div>
 <script>
 const RUNS = __RUNS_JSON__;
 const META = __META_JSON__;
 const EPISODES = __EPISODES_JSON__;
+const SESSIONS = __SESSIONS_JSON__ || [];
+const PROJECTS = __PROJECTS_JSON__;
+const KEYWORD_SUGGESTIONS = __KEYWORD_SUGGESTIONS__ || {};
+const TODOS = __TODOS_JSON__ || [];
 
 const DIMS = [
   { key: 'relevance',    label: '相关', weight: 0.30 },
@@ -541,21 +615,43 @@ document.getElementById('exportFailBtn').addEventListener('click', () => {
   URL.revokeObjectURL(a.href);
 });
 
-// ---- tabs / episodes ----
+// ---- tabs / episodes / sessions / context / todos ----
 const tabEvalBtn = document.getElementById('tabEvalBtn');
 const tabEpBtn = document.getElementById('tabEpBtn');
+const tabSessBtn = document.getElementById('tabSessBtn');
+const tabCtxBtn = document.getElementById('tabCtxBtn');
+const tabTodoBtn = document.getElementById('tabTodoBtn');
 const tabEval = document.getElementById('tab-eval');
 const tabEp = document.getElementById('tab-episodes');
+const tabSess = document.getElementById('tab-sessions');
+const tabCtx = document.getElementById('tab-context');
+const tabTodo = document.getElementById('tab-todos');
 function switchTab(name) {
   const evalOn = name === 'eval';
+  const epOn = name === 'ep';
+  const sessOn = name === 'sess';
+  const ctxOn = name === 'ctx';
+  const todoOn = name === 'todo';
   tabEval.style.display = evalOn ? '' : 'none';
-  tabEp.style.display = evalOn ? 'none' : '';
+  tabEp.style.display = epOn ? '' : 'none';
+  tabSess.style.display = sessOn ? '' : 'none';
+  tabCtx.style.display = ctxOn ? '' : 'none';
+  tabTodo.style.display = todoOn ? '' : 'none';
   tabEvalBtn.classList.toggle('active', evalOn);
-  tabEpBtn.classList.toggle('active', !evalOn);
-  if (!evalOn) renderEpisodes();
+  tabEpBtn.classList.toggle('active', epOn);
+  tabSessBtn.classList.toggle('active', sessOn);
+  tabCtxBtn.classList.toggle('active', ctxOn);
+  tabTodoBtn.classList.toggle('active', todoOn);
+  if (epOn) renderEpisodes();
+  if (sessOn) renderSessions();
+  if (ctxOn) renderContext();
+  if (todoOn) renderTodos();
 }
 tabEvalBtn.addEventListener('click', () => switchTab('eval'));
 tabEpBtn.addEventListener('click', () => switchTab('ep'));
+tabSessBtn.addEventListener('click', () => switchTab('sess'));
+tabCtxBtn.addEventListener('click', () => switchTab('ctx'));
+tabTodoBtn.addEventListener('click', () => switchTab('todo'));
 
 const epList = document.getElementById('epList');
 const epSearch = document.getElementById('epSearch');
@@ -677,6 +773,470 @@ document.getElementById('epExportAll').addEventListener('click', () => {
 });
 epSearch.addEventListener('input', renderEpisodes);
 renderEpisodes();
+
+// ---- project cards ----
+const ctxList = document.getElementById('ctxList');
+const ctxStatus = document.getElementById('ctxStatus');
+const ctxInfo = document.getElementById('ctxInfo');
+const ctxProjectTexts = {};
+(PROJECTS || []).forEach(p => { ctxProjectTexts[p.file] = p.content || ''; });
+let ctxRendered = false;
+
+function ctxSetStatus(msg, cls) {
+  ctxStatus.textContent = msg || '';
+  ctxStatus.className = 'ctxStatus' + (cls ? ' ' + cls : '');
+}
+function ctxDownload(name, text, type) {
+  const blob = new Blob([text], { type: type || 'text/markdown' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+async function ctxWriteFile(dir, name, text) {
+  const fh = await dir.getFileHandle(name, { create: true });
+  const w = await fh.createWritable();
+  await w.write(text);
+  await w.close();
+}
+async function ctxSaveOne(file, text) {
+  if (window.showSaveFilePicker) {
+    try {
+      const h = await window.showSaveFilePicker({
+        suggestedName: file,
+        types: [{ description: 'Markdown', accept: { 'text/markdown': ['.md'] } }],
+      });
+      const w = await h.createWritable();
+      await w.write(text);
+      await w.close();
+      ctxSetStatus('已保存 ' + file, 'ok');
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+      ctxSetStatus('保存失败：' + (e.message || e), 'err');
+      return;
+    }
+  }
+  ctxDownload(file, text);
+  ctxSetStatus('已下载 ' + file + '，请放回 memory/projects/', 'err');
+}
+async function ctxSaveAll() {
+  if (window.showDirectoryPicker) {
+    try {
+      const dir = await window.showDirectoryPicker({ mode: 'readwrite' });
+      let hasKnown = false;
+      for (const p of (PROJECTS || [])) {
+        try { await dir.getFileHandle(p.file); hasKnown = true; break; } catch (e) {}
+      }
+      if (!hasKnown && !confirm('所选目录下没有已加载的项目卡，确定写入？')) return;
+      for (const p of (PROJECTS || [])) {
+        const text = ctxProjectTexts[p.file];
+        if (text != null) await ctxWriteFile(dir, p.file, text);
+      }
+      ctxSetStatus('已保存 ' + (PROJECTS || []).length + ' 张项目卡', 'ok');
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+      ctxSetStatus('目录保存失败：' + (e.message || e), 'err');
+      return;
+    }
+  }
+  (PROJECTS || []).forEach((p, i) => setTimeout(
+    () => ctxDownload(p.file, ctxProjectTexts[p.file] || ''), i * 250));
+  ctxSetStatus('浏览器不支持目录写入，已改为下载；请放回 memory/projects/', 'err');
+}
+function ctxExportAll() {
+  (PROJECTS || []).forEach((p, i) => setTimeout(
+    () => ctxDownload(p.file, ctxProjectTexts[p.file] || ''), i * 250));
+  ctxSetStatus('已导出；若浏览器拦截多文件，请允许下载', '');
+}
+function ctxCardHead(title, subtitle, badge) {
+  const head = document.createElement('div');
+  head.className = 'ctxHead';
+  const h3 = document.createElement('h3');
+  h3.textContent = title;
+  head.appendChild(h3);
+  if (subtitle) {
+    const s = document.createElement('span');
+    s.className = 'muted';
+    s.textContent = subtitle;
+    head.appendChild(s);
+  }
+  if (badge) {
+    const c = document.createElement('span');
+    c.className = 'tag';
+    c.textContent = badge;
+    head.appendChild(c);
+  }
+  return head;
+}
+function ctxProjectBadge(p) {
+  const head = (p.content || '').split('\n').slice(0, 8).join('\n');
+  if (/confirmed|已确认/i.test(head)) return 'confirmed';
+  if (/draft|待确认/i.test(head)) return 'draft';
+  return '';
+}
+function ctxSuggestCandidates(file) {
+  const item = (KEYWORD_SUGGESTIONS || {})[file] || {};
+  return Array.isArray(item.suggested) ? item.suggested : [];
+}
+function ctxMergeKeywords(text, candidates) {
+  const list = [];
+  const seen = new Set();
+  function add(raw) {
+    const v = String(raw || '').trim();
+    if (!v) return;
+    const k = v.toLowerCase();
+    if (seen.has(k)) return;
+    seen.add(k);
+    list.push(v);
+  }
+  (candidates || []).forEach(add);
+
+  const lines = String(text || '').split('\n');
+  let start = -1, end = -1;
+  if (lines.length && lines[0].trim() === '---') {
+    start = 0;
+    for (let i = 1; i < lines.length; i++) {
+      if (lines[i].trim() === '---') { end = i; break; }
+    }
+  }
+
+  if (start >= 0 && end > 0) {
+    let kwIdx = -1;
+    for (let i = start + 1; i < end; i++) {
+      const m = lines[i].match(/^\s*keywords\s*:\s*(.*)$/i);
+      if (m) {
+        kwIdx = i;
+        m[1].split(/[,，、;；]/).forEach(add);
+        break;
+      }
+    }
+    const merged = 'keywords: ' + list.join(', ');
+    if (kwIdx >= 0) lines[kwIdx] = merged;
+    else lines.splice(end, 0, merged);
+    return lines.join('\n');
+  }
+
+  return ['---', 'keywords: ' + list.join(', '), '---', '', String(text || '')].join('\n');
+}
+function renderContext() {
+  if (ctxRendered) return;
+  ctxRendered = true;
+  ctxList.innerHTML = '';
+  ctxSetStatus('', '');
+  ctxInfo.textContent = 'memory/projects · 项目卡 ' + (PROJECTS || []).length + ' 张';
+
+  (PROJECTS || []).forEach(p => {
+    const card = document.createElement('div');
+    card.className = 'ctxCard';
+    card.appendChild(ctxCardHead(p.name || p.id || p.file, p.file, ctxProjectBadge(p)));
+    const lab = document.createElement('label');
+    lab.textContent = '项目卡（Markdown）；命中关键词时会注入回答上下文';
+    card.appendChild(lab);
+    const ta = document.createElement('textarea');
+    ta.value = ctxProjectTexts[p.file] || '';
+    ta.addEventListener('input', () => {
+      ctxProjectTexts[p.file] = ta.value;
+      ctxSetStatus(p.file + ' 有未保存修改', '');
+    });
+    card.appendChild(ta);
+    const actions = document.createElement('div');
+    actions.className = 'ctxActions';
+    const candidates = ctxSuggestCandidates(p.file);
+    if (candidates.length) {
+      const fill = document.createElement('button');
+      fill.textContent = '填入候选关键词 (' + candidates.length + ')';
+      fill.title = candidates.join('、');
+      fill.addEventListener('click', () => {
+        const next = ctxMergeKeywords(ta.value, candidates);
+        ta.value = next;
+        ctxProjectTexts[p.file] = next;
+        ctxSetStatus('已填入 ' + p.file + ' 的候选关键词，请删改后保存', '');
+      });
+      actions.appendChild(fill);
+    }
+    const save = document.createElement('button');
+    save.className = 'primary';
+    save.textContent = '保存此卡';
+    save.addEventListener('click', () => ctxSaveOne(p.file, ctxProjectTexts[p.file] || ''));
+    const reset = document.createElement('button');
+    reset.textContent = '恢复原样';
+    reset.addEventListener('click', () => {
+      ctxProjectTexts[p.file] = p.content || '';
+      ta.value = ctxProjectTexts[p.file];
+      ctxSetStatus('已恢复 ' + p.file, '');
+    });
+    actions.appendChild(save);
+    actions.appendChild(reset);
+    card.appendChild(actions);
+    ctxList.appendChild(card);
+  });
+}
+document.getElementById('ctxSaveAll').addEventListener('click', ctxSaveAll);
+document.getElementById('ctxExportAll').addEventListener('click', ctxExportAll);
+document.getElementById('ctxResetAll').addEventListener('click', () => {
+  if (!confirm('放弃未保存修改并重新载入？')) return;
+  (PROJECTS || []).forEach(p => { ctxProjectTexts[p.file] = p.content || ''; });
+  ctxRendered = false;
+  renderContext();
+  ctxSetStatus('已重新载入', '');
+});
+
+// ---- todos ----
+const todoList = document.getElementById('todoList');
+const todoFilter = document.getElementById('todoFilter');
+const todoProgress = document.getElementById('todoProgress');
+const todoStatus = document.getElementById('todoStatus');
+
+function todoDoneKey(id) { return 'meetingai.todo.done.' + id; }
+function todoIsDone(t) {
+  const v = localStorage.getItem(todoDoneKey(t.id));
+  return v === null ? !!t.done : v === '1';
+}
+function todoSetDone(id, done) {
+  localStorage.setItem(todoDoneKey(id), done ? '1' : '0');
+}
+function todoItems() {
+  return (TODOS || []).map(t => Object.assign({}, t, { done: todoIsDone(t) }));
+}
+function todoSetStatus(msg, cls) {
+  todoStatus.textContent = msg || '';
+  todoStatus.className = 'ctxStatus' + (cls ? ' ' + cls : '');
+}
+function todoPayload() {
+  return todoItems().map(t => ({
+    id: t.id, priority: t.priority, title: t.title, detail: t.detail, done: t.done,
+  }));
+}
+function renderTodos() {
+  if (!todoList) return;
+  const items = todoItems();
+  const doneN = items.filter(t => t.done).length;
+  todoProgress.textContent = '完成 ' + doneN + ' / ' + items.length;
+  todoList.innerHTML = '';
+  const filter = todoFilter.value;
+  const order = ['P0', 'P1', 'P2'];
+  const priorities = order.concat(items.map(t => t.priority).filter(p => p && !order.includes(p)));
+  const seen = new Set();
+  priorities.forEach(pri => {
+    if (seen.has(pri)) return;
+    seen.add(pri);
+    const group = items.filter(t => t.priority === pri && (filter === 'all'
+      || (filter === 'done' ? t.done : !t.done)));
+    if (!group.length) return;
+    const sec = document.createElement('div');
+    sec.className = 'todoGroup';
+    const h = document.createElement('h3');
+    h.textContent = pri;
+    sec.appendChild(h);
+    group.forEach(t => {
+      const row = document.createElement('label');
+      row.className = 'todoItem' + (t.done ? ' done' : '');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = t.done;
+      cb.addEventListener('change', () => {
+        todoSetDone(t.id, cb.checked);
+        renderTodos();
+      });
+      const box = document.createElement('div');
+      const title = document.createElement('div');
+      title.className = 't';
+      title.textContent = t.title || t.id;
+      box.appendChild(title);
+      if (t.detail) {
+        const d = document.createElement('div');
+        d.className = 'd';
+        d.textContent = t.detail;
+        box.appendChild(d);
+      }
+      row.appendChild(cb);
+      row.appendChild(box);
+      sec.appendChild(row);
+    });
+    todoList.appendChild(sec);
+  });
+  if (!todoList.children.length) {
+    const emptyBox = document.createElement('div');
+    emptyBox.className = 'todoEmpty';
+    emptyBox.textContent = '没有匹配的 TODO。';
+    todoList.appendChild(emptyBox);
+  }
+}
+function todoDownload() {
+  const blob = new Blob([JSON.stringify(todoPayload(), null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'todos.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+async function todoSave() {
+  const text = JSON.stringify(todoPayload(), null, 2);
+  if (window.showSaveFilePicker) {
+    try {
+      const h = await window.showSaveFilePicker({
+        suggestedName: 'todos.json',
+        types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }],
+      });
+      const w = await h.createWritable();
+      await w.write(text);
+      await w.close();
+      todoSetStatus('已保存 todos.json', 'ok');
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+      todoSetStatus('保存失败：' + (e.message || e), 'err');
+      return;
+    }
+  }
+  todoDownload();
+  todoSetStatus('已下载 todos.json，请放回 eval/', 'err');
+}
+document.getElementById('todoFilter').addEventListener('change', renderTodos);
+document.getElementById('todoExport').addEventListener('click', todoDownload);
+document.getElementById('todoSave').addEventListener('click', todoSave);
+document.getElementById('todoReset').addEventListener('click', () => {
+  if (!confirm('取消全部勾选？')) return;
+  (TODOS || []).forEach(t => localStorage.removeItem(todoDoneKey(t.id)));
+  renderTodos();
+  todoSetStatus('已取消全部勾选', '');
+});
+renderTodos();
+
+// ---- interview sessions ----
+const sessSel = document.getElementById('sessSel');
+const sessSearch = document.getElementById('sessSearch');
+const sessInfo = document.getElementById('sessInfo');
+const sessList = document.getElementById('sessList');
+const sessEmpty = document.getElementById('sessEmpty');
+
+function sessDuration(ms) {
+  const s = Math.max(0, Number(ms) || 0) / 1000;
+  if (s < 60) return s.toFixed(1) + 's';
+  return Math.floor(s / 60) + 'm' + Math.round(s % 60) + 's';
+}
+function sessCandidates(p) {
+  if (Array.isArray(p.candidate)) return p.candidate;
+  if (typeof p.candidate === 'string' && p.candidate.trim()) return [p.candidate];
+  return [];
+}
+function renderSessions() {
+  if (!sessList) return;
+  const s = SESSIONS[Number(sessSel.value || 0)];
+  if (!s) {
+    sessList.innerHTML = '';
+    sessInfo.textContent = '';
+    sessEmpty.style.display = 'block';
+    return;
+  }
+  sessEmpty.style.display = 'none';
+  const needle = (sessSearch.value || '').trim().toLowerCase();
+  const all = s.pairs || [];
+  const pairs = all.filter(p => {
+    if (!needle) return true;
+    const hay = [p.q || '', p.a || '', sessCandidates(p).join(' ')].join(' ').toLowerCase();
+    return hay.includes(needle);
+  });
+  const st = s.stats || {};
+  sessInfo.textContent = `${s.id} · ${st.questions || all.length} 问 / ${st.answers || 0} 答`
+    + ` · 你的回答 ${st.candidateAnswers || 0} 条 · ${sessDuration(s.durationMs)}`;
+  sessList.innerHTML = '';
+
+  pairs.forEach(p => {
+    const card = document.createElement('div');
+    card.className = 'epCard';
+    const head = document.createElement('div');
+    head.className = 'epHead';
+    const h3 = document.createElement('h3');
+    h3.textContent = `#${p.n} · ${((p.t || 0) / 1000).toFixed(1)}s`;
+    const meta = document.createElement('span');
+    meta.className = 'muted';
+    const u = p.usage || {};
+    meta.textContent = `延迟 ${p.delayMs == null ? '-' : (p.delayMs / 1000).toFixed(1) + 's'}`
+      + (u.prompt_tokens ? ` · prompt ${u.prompt_tokens}` : '');
+    head.appendChild(h3);
+    head.appendChild(meta);
+    card.appendChild(head);
+
+    const q = document.createElement('div');
+    q.className = 'sessQ';
+    q.textContent = p.q || '（未识别到问题）';
+    card.appendChild(q);
+
+    const aLabel = document.createElement('div');
+    aLabel.className = 'sessLabel';
+    aLabel.textContent = 'AI 回答';
+    card.appendChild(aLabel);
+    const a = document.createElement('div');
+    a.className = 'sessA';
+    a.textContent = p.a || '（无）';
+    card.appendChild(a);
+
+    const cs = sessCandidates(p);
+    if (cs.length) {
+      const cLabel = document.createElement('div');
+      cLabel.className = 'sessLabel';
+      cLabel.textContent = '你的回答';
+      card.appendChild(cLabel);
+      const c = document.createElement('div');
+      c.className = 'sessCand';
+      c.textContent = cs.join('\n');
+      card.appendChild(c);
+    }
+
+    sessList.appendChild(card);
+  });
+
+  if (!pairs.length) {
+    const emptyBox = document.createElement('div');
+    emptyBox.className = 'epEmpty';
+    emptyBox.textContent = needle ? '当前搜索没有匹配的问答。' : '这场 session 没有问答记录。';
+    sessList.appendChild(emptyBox);
+  }
+}
+function sessExportMarkdown() {
+  const s = SESSIONS[Number(sessSel.value || 0)];
+  if (!s) return;
+  let md = `# 面试记录 ${s.id}\n\n`;
+  md += `- 时长：${sessDuration(s.durationMs)}\n`;
+  const st = s.stats || {};
+  md += `- 问题：${st.questions || 0}，回答：${st.answers || 0}，你的回答：${st.candidateAnswers || 0}\n\n`;
+  (s.pairs || []).forEach(p => {
+    md += `## #${p.n} 问题\n\n${p.q || ''}\n\n`;
+    md += `### AI 回答\n\n${p.a || ''}\n\n`;
+    const cs = sessCandidates(p);
+    if (cs.length) md += `### 你的回答\n\n${cs.join('\n')}\n\n`;
+    md += '---\n\n';
+  });
+  const blob = new Blob([md], { type: 'text/markdown' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `session-${s.id}.md`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function initSessions() {
+  SESSIONS.forEach((s, i) => {
+    const o = document.createElement('option');
+    o.value = String(i);
+    const st = s.stats || {};
+    o.textContent = `${s.id} · ${st.questions || 0}问 · ${sessDuration(s.durationMs)}`;
+    sessSel.appendChild(o);
+  });
+  if (SESSIONS.length) {
+    sessSel.value = '0';
+    renderSessions();
+  } else {
+    sessEmpty.style.display = 'block';
+  }
+}
+sessSel.addEventListener('change', renderSessions);
+sessSearch.addEventListener('input', renderSessions);
+document.getElementById('sessExport').addEventListener('click', sessExportMarkdown);
+initSessions();
 
 if (RUNS.length) {
   runSel.value = '0';

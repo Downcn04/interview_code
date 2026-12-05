@@ -1,0 +1,72 @@
+[
+  {
+    "id": "mem-p0-episode-weakpoints",
+    "priority": "P0",
+    "title": "Episode 弱项回写下一轮",
+    "detail": "已实现：每次开始面试注入最近最多 8 条 weak_points。",
+    "done": true
+  },
+  {
+    "id": "mem-p0-canonical-answers",
+    "priority": "P0",
+    "title": "固定答案记忆",
+    "detail": "自我介绍、项目 pitch 存成 canonical answer，命中时原样或轻改写，不每次让模型重写。",
+    "done": false
+  },
+  {
+    "id": "mem-p0-facts",
+    "priority": "P0",
+    "title": "事实层（claim/value/source）",
+    "detail": "把卡片关键事实拆成 claim + value + source + verified_at；回答里的数字必须来自事实层。",
+    "done": false
+  },
+  {
+    "id": "mem-p1-semantic-retrieval",
+    "priority": "P1",
+    "title": "语义检索 + 重排",
+    "detail": "关键词只能覆盖字面；卡片多了以后加 embedding 召回 + rerank，解决同义/泛问题漏召回。",
+    "done": false
+  },
+  {
+    "id": "mem-p1-versioning",
+    "priority": "P1",
+    "title": "记忆版本与冲突",
+    "detail": "卡片/事实有 updated_at、来源、冲突优先级、可回滚，避免新旧事实互相打架。",
+    "done": false
+  },
+  {
+    "id": "mem-p1-feedback",
+    "priority": "P1",
+    "title": "反馈记忆",
+    "detail": "对回答标记有用/没用/说错，写回纠错信息，下次不要重复同样错误。",
+    "done": false
+  },
+  {
+    "id": "mem-p1-memory-eval",
+    "priority": "P1",
+    "title": "记忆评测",
+    "detail": "测卡片命中率、弱项改善、跨会话一致性，而不是只测单次回答质量。",
+    "done": false
+  },
+  {
+    "id": "mem-p2-decay",
+    "priority": "P2",
+    "title": "衰减 / 遗忘",
+    "detail": "过期、低置信、长期不用的记忆降权或删除，避免上下文变垃圾场。",
+    "done": false
+  },
+  {
+    "id": "mem-p2-multi-source",
+    "priority": "P2",
+    "title": "多源记忆",
+    "detail": "简历、JD、公司信息、面试复盘统一进记忆，而不是只有项目卡。",
+    "done": false
+  },
+  {
+    "id": "mem-p2-privacy",
+    "priority": "P2",
+    "title": "隐私与保留",
+    "detail": "面试音频/回答的保留期限、删除、脱敏；ToC 使用前必须补齐。",
+    "done": false
+  }
+]

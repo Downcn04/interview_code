@@ -1,6 +1,7 @@
 #include "evalrunner.h"
 
 #include "aiclient.h"
+#include "memorystore.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -106,7 +107,7 @@ int EvalRunner::run(const QString &questionsPath)
         }
 
         AIClient ai(m_cfg.aiBaseUrl, m_cfg.aiApiKey, m_cfg.aiModel,
-                    m_cfg.systemPrompt, m_cfg.historyTurns);
+                    m_cfg.systemPrompt, m_cfg.historyTokenBudget);
 
         QJsonArray context;
         for (int ti = 0; ti < turns.size(); ++ti) {
@@ -1011,6 +1012,167 @@ int EvalRunner::generateDashboard()
         QString::fromUtf8(QJsonDocument(episodesSorted).toJson(QJsonDocument::Compact))
             .replace(QStringLiteral("</"), QStringLiteral("<\\/"));
     html.replace(QStringLiteral("__EPISODES_JSON__"), episodesJson);
+
+    QJsonArray projects;
+    const QDir prjDir(root + "/memory/projects");
+    const QStringList prjFiles = prjDir.entryList({QStringLiteral("*.md")},
+                                                  QDir::Files, QDir::Name);
+    for (const QString &fn : prjFiles) {
+        QFile pf(prjDir.filePath(fn));
+        if (!pf.open(QIODevice::ReadOnly | QIODevice::Text))
+            continue;
+        const QString content = QString::fromUtf8(pf.readAll());
+        pf.close();
+
+        QString name;
+        const QStringList lines = content.split(QLatin1Char('\n'));
+        for (const QString &line : lines) {
+            if (line.startsWith(QStringLiteral("# "))) {
+                name = line.mid(2).trimmed();
+                break;
+            }
+        }
+        if (name.isEmpty())
+            name = QFileInfo(fn).completeBaseName();
+
+        QJsonObject p;
+        p.insert(QStringLiteral("file"), fn);
+        p.insert(QStringLiteral("id"), QFileInfo(fn).completeBaseName());
+        p.insert(QStringLiteral("name"), name);
+        p.insert(QStringLiteral("content"), content);
+        projects.append(p);
+    }
+    const QString projectsJson =
+        QString::fromUtf8(QJsonDocument(projects).toJson(QJsonDocument::Compact))
+            .replace(QStringLiteral("</"), QStringLiteral("<\\/"));
+    html.replace(QStringLiteral("__PROJECTS_JSON__"), projectsJson);
+
+    MemoryStore keywordStore;
+    keywordStore.load();
+    const QString suggestionsJson =
+        QString::fromUtf8(QJsonDocument(keywordStore.keywordSuggestions())
+                              .toJson(QJsonDocument::Compact))
+            .replace(QStringLiteral("</"), QStringLiteral("<\\/"));
+    html.replace(QStringLiteral("__KEYWORD_SUGGESTIONS__"), suggestionsJson);
+
+    QJsonArray todos;
+    {
+        QFile tf(root + "/eval/todos.json");
+        if (tf.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            const QJsonDocument doc = QJsonDocument::fromJson(tf.readAll());
+            if (doc.isArray())
+                todos = doc.array();
+            tf.close();
+        }
+    }
+    const QString todosJson =
+        QString::fromUtf8(QJsonDocument(todos).toJson(QJsonDocument::Compact))
+            .replace(QStringLiteral("</"), QStringLiteral("<\\/"));
+    html.replace(QStringLiteral("__TODOS_JSON__"), todosJson);
+
+    QJsonArray sessions;
+    const QDir sessionDir(root + "/sessions");
+    const QStringList sessionFiles = sessionDir.entryList({QStringLiteral("*.jsonl")},
+                                                          QDir::Files, QDir::Name);
+    for (int fi = sessionFiles.size() - 1; fi >= 0; --fi) {
+        const QString fn = sessionFiles.at(fi);
+        QFile sf(sessionDir.filePath(fn));
+        if (!sf.open(QIODevice::ReadOnly | QIODevice::Text))
+            continue;
+
+        QJsonArray pairs;
+        QJsonArray errors;
+        QJsonObject pending;
+        bool hasPending = false;
+        QString startTs;
+        qint64 duration = 0;
+        qint64 lastElapsed = 0;
+        int asrCount = 0;
+        int qCount = 0;
+        int aCount = 0;
+        int cCount = 0;
+
+        auto attachCandidate = [&](const QString &text) {
+            if (text.trimmed().isEmpty())
+                return;
+            if (hasPending) {
+                QJsonArray arr = pending.value(QStringLiteral("candidate")).toArray();
+                arr.append(text);
+                pending.insert(QStringLiteral("candidate"), arr);
+            } else if (!pairs.isEmpty()) {
+                QJsonObject last = pairs.at(pairs.size() - 1).toObject();
+                QJsonArray arr = last.value(QStringLiteral("candidate")).toArray();
+                arr.append(text);
+                last.insert(QStringLiteral("candidate"), arr);
+                pairs.replace(pairs.size() - 1, last);
+            }
+        };
+
+        while (!sf.atEnd()) {
+            const QByteArray line = sf.readLine().trimmed();
+            if (line.isEmpty())
+                continue;
+            const QJsonObject e = QJsonDocument::fromJson(line).object();
+            const QString type = e.value(QStringLiteral("type")).toString();
+            lastElapsed = static_cast<qint64>(e.value(QStringLiteral("elapsedMs")).toDouble());
+            if (type == QStringLiteral("session_start")) {
+                startTs = e.value(QStringLiteral("ts")).toString();
+            } else if (type == QStringLiteral("asr")) {
+                ++asrCount;
+            } else if (type == QStringLiteral("question")) {
+                if (hasPending)
+                    pairs.append(pending);
+                pending = QJsonObject{};
+                pending.insert(QStringLiteral("n"), ++qCount);
+                pending.insert(QStringLiteral("t"), lastElapsed);
+                pending.insert(QStringLiteral("q"), e.value(QStringLiteral("text")).toString());
+                hasPending = true;
+            } else if (type == QStringLiteral("candidate_answer")) {
+                ++cCount;
+                attachCandidate(e.value(QStringLiteral("text")).toString());
+            } else if (type == QStringLiteral("answer")) {
+                ++aCount;
+                if (hasPending) {
+                    pending.insert(QStringLiteral("a"), e.value(QStringLiteral("text")).toString());
+                    pending.insert(QStringLiteral("delayMs"),
+                                   lastElapsed - pending.value(QStringLiteral("t")).toDouble());
+                    pending.insert(QStringLiteral("usage"),
+                                   e.value(QStringLiteral("usage")).toObject());
+                    pairs.append(pending);
+                    hasPending = false;
+                }
+            } else if (type == QStringLiteral("error")) {
+                errors.append(e.value(QStringLiteral("text")).toString());
+            } else if (type == QStringLiteral("session_end")) {
+                duration = lastElapsed;
+            }
+        }
+        sf.close();
+        if (hasPending)
+            pairs.append(pending);
+        if (duration <= 0)
+            duration = lastElapsed;
+
+        QJsonObject session;
+        session.insert(QStringLiteral("id"), QFileInfo(fn).completeBaseName());
+        session.insert(QStringLiteral("file"), fn);
+        session.insert(QStringLiteral("startTs"), startTs);
+        session.insert(QStringLiteral("durationMs"), duration);
+        session.insert(QStringLiteral("pairs"), pairs);
+        session.insert(QStringLiteral("errors"), errors);
+        QJsonObject stats;
+        stats.insert(QStringLiteral("questions"), qCount);
+        stats.insert(QStringLiteral("answers"), aCount);
+        stats.insert(QStringLiteral("candidateAnswers"), cCount);
+        stats.insert(QStringLiteral("asr"), asrCount);
+        stats.insert(QStringLiteral("errors"), errors.size());
+        session.insert(QStringLiteral("stats"), stats);
+        sessions.append(session);
+    }
+    const QString sessionsJson =
+        QString::fromUtf8(QJsonDocument(sessions).toJson(QJsonDocument::Compact))
+            .replace(QStringLiteral("</"), QStringLiteral("<\\/"));
+    html.replace(QStringLiteral("__SESSIONS_JSON__"), sessionsJson);
 
     const QString outPath = root + "/eval/dashboard.html";
     QFile of(outPath);

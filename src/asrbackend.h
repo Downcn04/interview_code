@@ -15,4 +15,5 @@ public:
 signals:
     void textRecognized(const QString &text);
     void errorOccurred(const QString &error);
+    void infoMessage(const QString &message);
 };

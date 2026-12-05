@@ -19,6 +19,7 @@
 #include <QUrl>
 #include <QUrlQuery>
 #include <QWebSocket>
+#include <QAbstractSocket>
 
 #include "loopbackaudio.h"
 
@@ -172,6 +173,29 @@ AliyunAsr::AliyunAsr(const QString &appKey,
     , m_audioInput(audioInput)
     , m_loopbackDevice(loopbackDevice)
 {
+    m_reconnectTimer.setSingleShot(true);
+    connect(&m_reconnectTimer, &QTimer::timeout, this, [this]() {
+        if (m_userStopped || !m_running)
+            return;
+        QString err;
+        QString token = m_token;
+        if (!m_akId.isEmpty() && !m_akSecret.isEmpty()) {
+            const QString fetched = AliyunToken::fetch(m_akId, m_akSecret, m_region, &err);
+            if (!fetched.isEmpty())
+                token = fetched;
+        }
+        if (token.isEmpty()) {
+            scheduleReconnect();
+            return;
+        }
+        beginConnect(token);
+    });
+
+    m_heartbeat.setInterval(20000);
+    connect(&m_heartbeat, &QTimer::timeout, this, [this]() {
+        if (m_ws && m_ws->state() == QAbstractSocket::ConnectedState)
+            m_ws->ping();
+    });
 }
 
 AliyunAsr::~AliyunAsr()
@@ -183,6 +207,9 @@ bool AliyunAsr::start()
 {
     if (m_running)
         return true;
+
+    m_userStopped = false;
+    m_reconnectAttempts = 0;
 
     if (m_appKey.trimmed().isEmpty()) {
         emit errorOccurred(QStringLiteral("未配置 ALIYUN_APPKEY"));
@@ -256,46 +283,39 @@ bool AliyunAsr::start()
         m_resamplePos = 0.0;
     }
 
-    m_ws = new QWebSocket(QString(), QWebSocketProtocol::VersionLatest, this);
-    QUrl url(m_wsUrl);
-    QUrlQuery q;
-    q.addQueryItem(QStringLiteral("token"), token);
-    url.setQuery(q);
-
-    connect(m_ws, &QWebSocket::connected, this, &AliyunAsr::onConnected);
-    connect(m_ws, &QWebSocket::textMessageReceived, this, &AliyunAsr::onTextMessage);
-    connect(m_ws, &QWebSocket::errorOccurred, this,
-            [this](QAbstractSocket::SocketError) {
-                emit errorOccurred(QStringLiteral("阿里云连接错误：%1")
-                                       .arg(m_ws ? m_ws->errorString() : QString()));
-            });
-
     if (!loopback) {
         m_source = new QAudioSource(dev, fmt, this);
         m_io = m_source->start();
         if (!m_io) {
             emit errorOccurred(QStringLiteral("无法启动音频采集"));
-            m_ws->deleteLater();
-            m_ws = nullptr;
             m_source->deleteLater();
             m_source = nullptr;
+            if (m_loopback) {
+                m_loopback->stop();
+                m_loopback->deleteLater();
+                m_loopback = nullptr;
+            }
             return false;
         }
         connect(m_io, &QIODevice::readyRead, this, &AliyunAsr::handleAudio);
     }
 
     m_running = true;
-    m_ws->open(url);
+    beginConnect(token);
     return true;
 }
 
 void AliyunAsr::stop()
 {
+    m_userStopped = true;
+    m_reconnectTimer.stop();
+    m_heartbeat.stop();
     if (m_ws) {
         if (m_started)
             sendJson(QJsonObject{{QStringLiteral("header"),
                                   transcriptionHeader(m_appKey, QStringLiteral("StopTranscription"), m_taskId)},
                                  {QStringLiteral("payload"), QJsonObject{}}});
+        m_ws->disconnect(this);
         m_ws->close();
         m_ws->deleteLater();
         m_ws = nullptr;
@@ -316,7 +336,64 @@ void AliyunAsr::stop()
     }
     m_running = false;
     m_started = false;
+    m_reconnectAttempts = 0;
     m_pending.clear();
+}
+
+void AliyunAsr::beginConnect(const QString &token)
+{
+    if (m_ws) {
+        m_ws->disconnect(this);
+        m_ws->close();
+        m_ws->deleteLater();
+        m_ws = nullptr;
+    }
+
+    m_started = false;
+    m_taskId = uuid();
+
+    m_ws = new QWebSocket(QString(), QWebSocketProtocol::VersionLatest, this);
+    QUrl url(m_wsUrl);
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("token"), token);
+    url.setQuery(q);
+
+    connect(m_ws, &QWebSocket::connected, this, &AliyunAsr::onConnected);
+    connect(m_ws, &QWebSocket::textMessageReceived, this, &AliyunAsr::onTextMessage);
+    connect(m_ws, &QWebSocket::disconnected, this, &AliyunAsr::onDisconnected);
+    connect(m_ws, &QWebSocket::errorOccurred, this,
+            [this](QAbstractSocket::SocketError) {
+                if (m_ws)
+                    emit infoMessage(QStringLiteral("连接错误：%1").arg(m_ws->errorString()));
+            });
+
+    m_ws->open(url);
+}
+
+void AliyunAsr::scheduleReconnect()
+{
+    if (m_userStopped || !m_running || m_reconnectTimer.isActive())
+        return;
+    if (m_reconnectAttempts >= 5) {
+        emit errorOccurred(QStringLiteral("阿里云连接断开，重连失败"));
+        return;
+    }
+
+    ++m_reconnectAttempts;
+    const int delay = qMin(1000 * (1 << (m_reconnectAttempts - 1)), 30000);
+    emit infoMessage(QStringLiteral("连接断开，%1 ms 后重连（第 %2 次）")
+                         .arg(delay)
+                         .arg(m_reconnectAttempts));
+    m_reconnectTimer.start(delay);
+}
+
+void AliyunAsr::onDisconnected()
+{
+    m_heartbeat.stop();
+    m_started = false;
+    if (m_userStopped)
+        return;
+    scheduleReconnect();
 }
 
 void AliyunAsr::sendJson(const QJsonObject &obj)
@@ -338,6 +415,7 @@ void AliyunAsr::onConnected()
     sendJson(QJsonObject{
         {QStringLiteral("header"), transcriptionHeader(m_appKey, QStringLiteral("StartTranscription"), m_taskId)},
         {QStringLiteral("payload"), payload}});
+    m_heartbeat.start();
 }
 
 void AliyunAsr::onTextMessage(const QString &message)
@@ -348,7 +426,11 @@ void AliyunAsr::onTextMessage(const QString &message)
     const QString name = header.value(QStringLiteral("name")).toString();
 
     if (name == QStringLiteral("TranscriptionStarted")) {
+        if (!m_started && m_reconnectAttempts > 0)
+            emit infoMessage(QStringLiteral("已重连"));
         m_started = true;
+        m_reconnectAttempts = 0;
+        m_heartbeat.start();
         if (!m_pending.isEmpty()) {
             const QByteArray buffered = m_pending;
             m_pending.clear();
@@ -360,6 +442,8 @@ void AliyunAsr::onTextMessage(const QString &message)
         if (!text.isEmpty() && name == QStringLiteral("SentenceEnd"))
             emit textRecognized(text);
     } else if (name == QStringLiteral("TaskFailed")) {
+        m_userStopped = true;
+        m_heartbeat.stop();
         const int status = header.value(QStringLiteral("status")).toInt();
         QString detail = header.value(QStringLiteral("status_text")).toString();
         if (detail.isEmpty())

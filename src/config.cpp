@@ -138,6 +138,13 @@ Config Config::load()
     if (c.historyTurns > 50)
         c.historyTurns = 50;
 
+    c.historyTokenBudget = pick(env, dot, "HISTORY_TOKEN_BUDGET",
+                                QString::number(c.historyTurns * 300)).toInt();
+    if (c.historyTokenBudget < 0)
+        c.historyTokenBudget = 0;
+    if (c.historyTokenBudget > 50000)
+        c.historyTokenBudget = 50000;
+
     c.turnDebounceMs = pick(env, dot, "TURN_DEBOUNCE_MS", "900").toInt();
     if (c.turnDebounceMs < 0)
         c.turnDebounceMs = 0;

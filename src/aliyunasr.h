@@ -4,6 +4,7 @@
 #include <QString>
 #include <QVector>
 #include <QByteArray>
+#include <QTimer>
 
 class QAudioSource;
 class QIODevice;
@@ -36,6 +37,9 @@ public:
     bool running() const override { return m_running; }
 
 private:
+    void beginConnect(const QString &token);
+    void scheduleReconnect();
+    void onDisconnected();
     void onConnected();
     void onTextMessage(const QString &message);
     void handleAudio();
@@ -60,6 +64,10 @@ private:
 
     bool m_running = false;
     bool m_started = false;
+    bool m_userStopped = false;
+    int m_reconnectAttempts = 0;
+    QTimer m_reconnectTimer;
+    QTimer m_heartbeat;
     QString m_taskId;
 
     QByteArray m_pending;

@@ -20,6 +20,7 @@ struct Config {
     QString systemPrompt;
     bool candidateAsr = true;
     int historyTurns = 8;
+    int historyTokenBudget = 6000;
     int turnDebounceMs = 900;
     int turnNormalMs = 1800;
     int turnMaxWaitMs = 25000;

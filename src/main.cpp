@@ -6,6 +6,7 @@
 #include <QUrlQuery>
 #include <QEventLoop>
 #include <QTimer>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QUuid>
@@ -20,6 +21,7 @@
 #include "evalrunner.h"
 #include "episodearchiver.h"
 #include "loopbackaudio.h"
+#include "memorystore.h"
 
 int main(int argc, char *argv[])
 {
@@ -217,7 +219,7 @@ int main(int argc, char *argv[])
         }
 
         AIClient ai(cfg.aiBaseUrl, cfg.aiApiKey, cfg.aiModel,
-                    cfg.systemPrompt, cfg.historyTurns);
+                    cfg.systemPrompt, cfg.historyTokenBudget);
         QEventLoop loop;
         QTimer timer;
         timer.setSingleShot(true);
@@ -258,6 +260,39 @@ int main(int argc, char *argv[])
             return 1;
         }
         std::printf("%s\n", reply.toUtf8().constData());
+        return 0;
+    }
+
+    if (args.contains(QStringLiteral("--suggest-keywords"))) {
+        MemoryStore store;
+        store.load();
+        const QJsonObject all = store.keywordSuggestions();
+        for (auto it = all.constBegin(); it != all.constEnd(); ++it) {
+            const QJsonObject item = it.value().toObject();
+            QStringList existing;
+            for (const QJsonValue &v : item.value(QStringLiteral("existing")).toArray())
+                existing << v.toString();
+            QStringList suggested;
+            for (const QJsonValue &v : item.value(QStringLiteral("suggested")).toArray())
+                suggested << v.toString();
+            std::printf("%s\n", it.key().toUtf8().constData());
+            std::printf("  existing: %s\n", existing.join(QStringLiteral(", ")).toUtf8().constData());
+            std::printf("  suggested: %s\n\n", suggested.join(QStringLiteral(", ")).toUtf8().constData());
+        }
+        return 0;
+    }
+
+    if (args.contains(QStringLiteral("--memory-context"))) {
+        const int idx = args.indexOf(QStringLiteral("--memory-context"));
+        const QString question = idx >= 0 ? args.value(idx + 1) : QString();
+        if (question.trimmed().isEmpty()) {
+            std::fprintf(stderr, "usage: MeetingAI-cli.exe --memory-context \"question\"\n");
+            return 1;
+        }
+        MemoryStore store;
+        store.load();
+        const QString ctx = store.contextForQuestion(question);
+        std::printf("%s\n", ctx.isEmpty() ? "(empty)" : ctx.toUtf8().constData());
         return 0;
     }
 
